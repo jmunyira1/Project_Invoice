@@ -2,47 +2,44 @@
 
 namespace App\Pdf;
 
-use App\Models\Client;
-use App\Models\Document;
-use App\Models\DocumentLine;
-use App\Models\Organisation;
-use App\Models\Project;
-use App\Models\Template;
-use Illuminate\Support\Carbon;
-use Illuminate\Support\Collection;
+use App\Entities\Client;
+use App\Entities\Document;
+use App\Entities\DocumentLine;
+use App\Entities\Organisation;
+use App\Entities\Project;
+use App\Entities\Template;
+use CodeIgniter\I18n\Time;
 
+/**
+ * Made-up data for template previews. Nothing here is saved.
+ */
 class SampleDataFactory
 {
     /**
-     * Build a fake Organisation (not saved to DB).
+     * The real organisation, with the gaps in its details filled in.
      */
     public static function organisation(Organisation $real): Organisation
     {
-        $sample = new Organisation();
-        $sample->forceFill([
-            'id'             => $real->id,
-            'name'           => $real->name,
-            'email'          => $real->email,
-            'phone'          => $real->phone ?? '+254 700 000 000',
-            'address'        => $real->address ?? "123 Business Park\nNairobi, Kenya",
-            'currency'       => $real->currency,
-            'logo_path'      => $real->logo_path,
-            'kra_pin'        => $real->kra_pin ?? 'P051234567X',
-            'vat_registered' => $real->vat_registered ?? true,
-            'default_tax_rate' => $real->default_tax_rate ?? 16,
+        return new Organisation([
+            'id'               => $real->id,
+            'name'             => $real->name,
+            'email'            => $real->email,
+            'phone'            => $real->phone ?? '+254 700 000 000',
+            'address'          => $real->address ?? "123 Business Park\nNairobi, Kenya",
+            'currency'         => $real->currency,
+            'logo_path'        => $real->logo_path,
+            'kra_pin'          => $real->kra_pin ?? 'P051234567X',
+            'vat_registered'   => $real->vat_registered,
+            'default_tax_rate' => $real->default_tax_rate,
         ]);
-
-        return $sample;
     }
 
     /**
-     * Build a fake Document with lines (not saved to DB).
+     * A sample invoice with five lines.
      */
     public static function document(Template $template): Document
     {
-        // Fake client
-        $client = new Client();
-        $client->forceFill([
+        $client = new Client([
             'name'    => 'Acme Corporation',
             'email'   => 'billing@acme.com',
             'phone'   => '+254 722 123 456',
@@ -50,56 +47,41 @@ class SampleDataFactory
             'kra_pin' => 'P052416465L',
         ]);
 
-        // Fake project
-        $project = new Project();
-        $project->forceFill([
-            'id'    => 0,
-            'title' => 'Sample Project',
-        ]);
-        // Attach client without DB
+        $project = new Project(['id' => 0, 'title' => 'Sample Project']);
         $project->setRelation('client', $client);
 
-        // Fake lines
-        $lines = new Collection([
-            self::makeLine('Brand Identity Design',   'Logo, colour palette and brand guidelines', 1,    45000),
-            self::makeLine('Website Design',          'UI/UX design for 5 pages',                 1,    60000),
-            self::makeLine('Website Development',     'Frontend and backend development',          1,    80000),
-            self::makeLine('Content Writing',         'Copywriting for all pages',                 3,     8000),
-            self::makeLine('Monthly Maintenance',     'Hosting and support retainer',              12,    5000),
-        ]);
-
-        // Fake document
-        $document = new Document();
-        $document->forceFill([
+        $document = new Document([
             'id'         => 0,
-            'number'     => 'INV-' . now()->format('ym') . '-001',
+            'number'     => 'INV-' . date('ym') . '-001',
             'type'       => 'invoice',
-            'issue_date' => Carbon::today(),
-            'due_date'   => Carbon::today()->addDays(30),
+            'issue_date' => Time::today()->toDateString(),
+            'due_date'   => Time::today()->addDays(30)->toDateString(),
             'notes'      => 'Thank you for your business. Payment is due within 30 days.',
-            'sent_at'    => null,
         ]);
 
-        $document->setRelation('project', $project);
-        $document->setRelation('template', $template);
-        $document->setRelation('lines', $lines);
-        $document->setRelation('payments', new Collection());
-
-        return $document;
+        return $document
+            ->setRelation('project', $project)
+            ->setRelation('template', $template)
+            ->setRelation('payments', [])
+            ->setRelation('lines', [
+                self::line('Brand Identity Design', 'Logo, colour palette and brand guidelines', 1, 45000),
+                self::line('Website Design', 'UI/UX design for 5 pages', 1, 60000),
+                self::line('Website Development', 'Frontend and backend development', 1, 80000),
+                self::line('Content Writing', 'Copywriting for all pages', 3, 8000),
+                self::line('Monthly Maintenance', 'Hosting and support retainer', 12, 5000),
+            ]);
     }
 
-    private static function makeLine(string $name, string $desc, float $qty, float $price, float $taxRate = 16): DocumentLine
+    private static function line(string $name, string $description, float $quantity, float $price, float $taxRate = 16): DocumentLine
     {
-        $line = new DocumentLine();
-        $line->forceFill([
+        return new DocumentLine([
             'name'        => $name,
-            'description' => $desc,
-            'quantity'    => $qty,
+            'description' => $description,
+            'quantity'    => $quantity,
             'unit_price'  => $price,
-            'total_price' => $qty * $price,
+            'total_price' => $quantity * $price,
             'tax_rate'    => $taxRate,
             'sort_order'  => 0,
         ]);
-        return $line;
     }
 }

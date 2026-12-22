@@ -2,55 +2,76 @@
 
 namespace Tests\Feature;
 
-use Illuminate\Foundation\Testing\RefreshDatabase;
-use Tests\TestCase;
+use App\Models\ClientModel;
+use App\Models\PaymentModel;
+use App\Models\ProjectModel;
+use Tests\Support\AppTestCase;
 
-class ProjectFinancialsTest extends TestCase
+/**
+ * @internal
+ */
+final class ProjectFinancialsTest extends AppTestCase
 {
-    use RefreshDatabase;
-
-    public function test_agreed_value_overrides_deliverables_sum(): void
+    public function testAnAgreedValueOverridesTheDeliverables(): void
     {
-        $org = $this->makeOrganisation();
-        $project = $this->makeProject($org, null, ['value' => 450000]);
-        $project->deliverables()->create(['name' => 'X', 'quantity' => 1, 'unit_price' => 10000]);
-        $project->load('deliverables');
+        $project = $this->makeProject($this->makeOrganisation(), ['value' => 450000]);
+        $this->addDeliverable($project, 10000);
 
-        $this->assertEquals(450000, $project->total_value);      // agreed value wins
-        $this->assertEquals(10000, $project->deliverables_total); // breakdown still available
+        $this->assertSame(450000.0, $project->total_value);
+        $this->assertSame(10000.0, $project->deliverables_total);
     }
 
-    public function test_balance_reconciles_on_a_gross_basis_when_vat_registered(): void
+    public function testTheBalanceIncludesVatWhenTheOrganisationIsRegistered(): void
     {
-        $org = $this->makeOrganisation(['vat_registered' => true]);
-        $project = $this->makeProject($org, null, ['value' => null]);
-        $project->deliverables()->create(['name' => 'Design', 'quantity' => 1, 'unit_price' => 100000]);
-        $project->load('deliverables');
+        $project = $this->makeProject($this->makeOrganisation(['vat_registered' => true]));
+        $this->addDeliverable($project, 100000);
 
-        $this->assertEquals(100000, $project->total_value); // net
-        $this->assertEquals(16000, $project->tax_total);    // 16% VAT
-        $this->assertEquals(116000, $project->gross_value);
+        $this->assertSame(100000.0, $project->total_value);
+        $this->assertSame(16000.0, $project->tax_total);
+        $this->assertSame(116000.0, $project->gross_value);
 
-        // Client pays the gross amount
-        $project->payments()->create([
-            'organisation_id' => $org->id, 'kind' => 'balance',
-            'amount' => 116000, 'method' => 'mpesa', 'paid_on' => now(),
+        model(PaymentModel::class)->insert([
+            'organisation_id' => $project->organisation_id, 'project_id' => $project->id, 'kind' => 'balance',
+            'amount' => 116000, 'method' => 'mpesa', 'paid_on' => date('Y-m-d'),
         ]);
-        $project->load('payments');
+        $project = $this->fresh(ProjectModel::class, $project);
 
-        $this->assertEquals(0, $project->balance);        // fully settled (not -16000)
-        $this->assertEquals(100.0, $project->paid_percent);
+        $this->assertSame(0.0, $project->balance);
+        $this->assertSame(100.0, $project->paid_percent);
     }
 
-    public function test_non_vat_project_balance_stays_net(): void
+    public function testWithoutVatTheBalanceIsNet(): void
     {
-        $org = $this->makeOrganisation(['vat_registered' => false]);
-        $project = $this->makeProject($org);
-        $project->deliverables()->create(['name' => 'X', 'quantity' => 1, 'unit_price' => 100000]);
-        $project->load('deliverables');
+        $project = $this->makeProject($this->makeOrganisation());
+        $this->addDeliverable($project, 100000);
 
-        $this->assertEquals(0.0, $project->tax_total);
-        $this->assertEquals(100000, $project->gross_value);
-        $this->assertEquals(100000, $project->balance);
+        $this->assertSame(0.0, $project->tax_total);
+        $this->assertSame(100000.0, $project->gross_value);
+        $this->assertSame(100000.0, $project->balance);
+    }
+
+    public function testAClientsTotalCountsAgreedValues(): void
+    {
+        $org    = $this->makeOrganisation();
+        $client = $this->makeClient($org);
+        $this->makeProject($org, ['value' => 500000], $client);
+        $this->addDeliverable($this->makeProject($org, [], $client), 20000, 2);
+
+        $this->assertSame(540000.0, $this->fresh(ClientModel::class, $client)->total_project_value);
+    }
+
+    public function testOnlyAllowedStatusChangesAreMade(): void
+    {
+        $owner   = $this->makeOwner();
+        $project = $this->makeProject($owner->getOrganisation(), ['status' => 'active']);
+        $this->actingAs($owner);
+
+        $response = $this->htmx('PATCH', "projects/{$project->id}/status", ['status' => 'draft']);
+        $this->assertSame('danger', $this->flashOf($response)['level']);
+        $this->seeInDatabase('projects', ['id' => $project->id, 'status' => 'active']);
+
+        $response = $this->htmx('PATCH', "projects/{$project->id}/status", ['status' => 'completed']);
+        $this->assertSame('success', $this->flashOf($response)['level']);
+        $this->seeInDatabase('projects', ['id' => $project->id, 'status' => 'completed']);
     }
 }

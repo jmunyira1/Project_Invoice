@@ -1,28 +1,42 @@
+# Local settings
+.env
+/phpunit.xml
+
+# Installed packages
+/vendor/
+/node_modules/
+
+# Built and running frontend
+/public/build/
+/public/hot
+
+# Uploaded and generated files
+/public/uploads/*
+!/public/uploads/.htaccess
+/writable/cache/*
+!/writable/cache/index.html
+/writable/logs/*
+!/writable/logs/index.html
+/writable/session/*
+!/writable/session/index.html
+/writable/uploads/*
+!/writable/uploads/index.html
+/writable/debugbar/*
+!/writable/debugbar/index.html
+
+# Tests
+/build/
+.phpunit.cache/
+.phpunit.result.cache
+
+# Editors and operating systems
+.idea/
+.vscode/
+.fleet/
+.zed/
 *.log
 .DS_Store
-.env
-.env.backup
-.env.production
-.phpactor.json
-.phpunit.result.cache
-/.fleet
-/.idea
-/.nova
-/.phpunit.cache
-/.vscode
-/.zed
-/auth.json
-/node_modules
-/public/build
-/public/hot
-/public/storage
-/storage/*.key
-/storage/pail
-/vendor
-Homestead.json
-Homestead.yaml
 Thumbs.db
 
-# Project exclude paths
-/storage/app/
-/storage/framework/
+# Claude Code worktrees
+/.claude/worktrees/

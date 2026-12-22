@@ -1,0 +1,10 @@
+# The web server's document root should be the folder public/. If it is this
+# folder instead (XAMPP's htdocs, some shared hosting), still serve only what is
+# in public/, and never .env or the code.
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+    RewriteRule ^(.*)$ public/$1 [L]
+</IfModule>
+<IfModule !mod_rewrite.c>
+    Require all denied
+</IfModule>

@@ -16,21 +16,27 @@ import 'admin-lte';
 import htmx from 'htmx.org';
 window.htmx = htmx;
 
-/* ── Alpine (small toggles, retained from Breeze) ───────────────────────── */
+/* ── Alpine (small toggles) ─────────────────────────────────────────────── */
 import Alpine from 'alpinejs';
 window.Alpine = Alpine;
 Alpine.start();
 
 /* ──────────────────────────────────────────────────────────────────────────
-   HTMX ⇄ Laravel wiring
+   HTMX ⇄ CodeIgniter wiring
    ────────────────────────────────────────────────────────────────────────── */
 
-// Attach CSRF token to every htmx request.
+// Send the data of DELETE requests in the body, not in the URL (URLs end up in
+// server logs, and the forms contain the CSRF token).
+htmx.config.methodsThatUseUrlParams = ['get'];
+
+// Attach the CSRF token to every htmx request, and mark it as AJAX: CodeIgniter
+// then does not remember it as the page to go "back" to.
 document.addEventListener('htmx:configRequest', (event) => {
     const token = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content');
     if (token) {
         event.detail.headers['X-CSRF-TOKEN'] = token;
     }
+    event.detail.headers['X-Requested-With'] = 'XMLHttpRequest';
 });
 
 // Global slim progress bar on any htmx request.
@@ -97,19 +103,35 @@ function initTooltips(root = document) {
 document.addEventListener('DOMContentLoaded', () => initTooltips());
 document.addEventListener('htmx:afterSwap', (e) => initTooltips(e.target));
 
-// Flash a dismissible toast-ish alert requested by the server via HX-Trigger.
-document.addEventListener('flash', (event) => {
-    const { level = 'success', message = '' } = event.detail || {};
-    if (!message) return;
+// Show a dismissible message at the top of the page. The message is inserted as
+// text, never as HTML: it can contain what users typed.
+function flash(level, message) {
     const holder = document.getElementById('flash-holder');
-    if (!holder) return;
+    if (!holder || !message) return;
     const el = document.createElement('div');
     el.className = `alert alert-${level} alert-dismissible fade show shadow-sm`;
     el.setAttribute('role', 'alert');
-    el.innerHTML = `${message}<button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>`;
+    el.textContent = message;
+    el.insertAdjacentHTML('beforeend', '<button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>');
     holder.appendChild(el);
-    setTimeout(() => el.classList.remove('show'), 4000);
+    // Mistakes stay until they are closed.
+    if (level === 'success') setTimeout(() => bootstrap.Alert.getOrCreateInstance(el).close(), 4000);
+}
+
+// Requested by the server via HX-Trigger.
+document.addEventListener('flash', (event) => {
+    const { level = 'success', message = '' } = event.detail || {};
+    flash(level, message);
 });
+
+// Without this, a request that fails would seem to do nothing.
+document.addEventListener('htmx:responseError', (event) => {
+    const { status } = event.detail.xhr;
+    flash('danger', status === 403
+        ? 'That was not allowed. If this page has been open for a long time, reload it and try again.'
+        : `Something went wrong (error ${status}). Please reload the page and try again.`);
+});
+document.addEventListener('htmx:sendError', () => flash('danger', 'Could not reach the server. Check your connection and try again.'));
 
 // ── Shared HTMX modal ───────────────────────────────────────────────────────
 // Any element with hx-target="#app-modal-content" loads a form into the shared

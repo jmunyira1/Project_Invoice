@@ -2,62 +2,75 @@
 
 namespace Tests\Feature;
 
-use Illuminate\Foundation\Testing\RefreshDatabase;
-use Tests\TestCase;
+use App\Models\ClientModel;
+use Tests\Support\AppTestCase;
 
-class ModalCrudTest extends TestCase
+/**
+ * Pop-up forms: loaded, submitted and shown again with their mistakes by HTMX.
+ *
+ * @internal
+ */
+final class ModalCrudTest extends AppTestCase
 {
-    use RefreshDatabase;
-
-    public function test_htmx_request_returns_the_client_modal_partial(): void
+    public function testTheFormLoadsAsAFragment(): void
     {
-        $owner = $this->makeOwner();
+        $this->actingAs($this->makeOwner());
 
-        $this->actingAs($owner)
-            ->withHeaders(['HX-Request' => 'true'])
-            ->get('/clients/create')
-            ->assertOk()
-            ->assertSee('modal-title', false)
-            ->assertSee('New Client');
+        $response = $this->htmx('GET', 'clients/create');
+
+        $response->assertOK();
+        $response->assertSee('New Client');
+        $this->assertStringNotContainsString('<html', $response->response()->getBody());
     }
 
-    public function test_valid_htmx_create_redirects_via_header(): void
+    public function testCreatingAnswersWithARedirectHeader(): void
     {
         $owner = $this->makeOwner();
+        $this->actingAs($owner);
 
-        $response = $this->actingAs($owner)
-            ->withHeaders(['HX-Request' => 'true'])
-            ->post('/clients', ['name' => 'Acme Ltd', 'email' => 'a@acme.test']);
+        $response = $this->htmx('POST', 'clients', ['name' => '  Acme Ltd ', 'email' => 'a@acme.test', 'phone' => '']);
 
-        $response->assertNoContent();               // 204
-        $response->assertHeader('HX-Redirect');     // client-side redirect
-        $this->assertDatabaseHas('clients', [
-            'name' => 'Acme Ltd',
-            'organisation_id' => $owner->organisation_id,
-        ]);
+        $response->assertStatus(204);
+        $client = model(ClientModel::class)->where('organisation_id', $owner->organisation_id)->first();
+        $this->assertSame('Acme Ltd', $client->name);
+        $this->assertNull($client->phone);
+        $response->assertHeader('HX-Redirect', route('clients.show', $client));
     }
 
-    public function test_invalid_htmx_create_rerenders_the_form_with_errors(): void
+    public function testMistakesAreShownInTheForm(): void
     {
-        $owner = $this->makeOwner();
+        $this->actingAs($this->makeOwner());
 
-        $this->actingAs($owner)
-            ->withHeaders(['HX-Request' => 'true'])
-            ->post('/clients', ['name' => '']) // name is required
-            ->assertOk()                        // 200, not a redirect
-            ->assertSee('is-invalid', false);
+        $response = $this->htmx('POST', 'clients', ['name' => '', 'email' => 'not-an-email']);
 
-        $this->assertDatabaseCount('clients', 0);
+        $response->assertOK();
+        $response->assertSee('is-invalid');
+        $this->assertStringContainsString('value="not-an-email"', $response->response()->getBody());
+        $this->seeNumRecords(0, 'clients', []);
     }
 
-    public function test_non_htmx_create_still_works_as_a_full_page_redirect(): void
+    public function testEditingUpdatesTheRecord(): void
     {
-        $owner = $this->makeOwner();
+        $owner  = $this->makeOwner();
+        $client = $this->makeClient($owner->getOrganisation(), ['phone' => '0700']);
+        $this->actingAs($owner);
 
-        $this->actingAs($owner)
-            ->post('/clients', ['name' => 'Beta Co'])
-            ->assertRedirect();
+        $this->htmx('GET', "clients/{$client->id}/edit")->assertSee('Edit Client');
+        $this->htmx('PATCH', "clients/{$client->id}", ['name' => 'New name'])->assertStatus(204);
 
-        $this->assertDatabaseHas('clients', ['name' => 'Beta Co']);
+        $client = $this->fresh(ClientModel::class, $client);
+        $this->assertSame('New name', $client->name);
+        $this->assertSame('0700', $client->phone, 'A field that was not submitted is left as it is.');
+    }
+
+    public function testFormsAlsoWorkWithoutHtmx(): void
+    {
+        $this->actingAs($this->makeOwner());
+
+        $this->send('POST', 'clients', ['name' => 'Beta Co'])->assertRedirect();
+        $this->seeInDatabase('clients', ['name' => 'Beta Co']);
+
+        $this->send('POST', 'clients', ['name' => ''])->assertRedirect();
+        $this->seeNumRecords(1, 'clients', []);
     }
 }

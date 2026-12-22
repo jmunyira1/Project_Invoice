@@ -2,71 +2,108 @@
 
 namespace Tests\Feature;
 
-use Illuminate\Foundation\Testing\RefreshDatabase;
-use Tests\TestCase;
+use App\Entities\Installment;
+use App\Entities\Project;
+use App\Models\InstallmentModel;
+use App\Models\PaymentModel;
+use Tests\Support\AppTestCase;
 
-class InstallmentTest extends TestCase
+/**
+ * @internal
+ */
+final class InstallmentTest extends AppTestCase
 {
-    use RefreshDatabase;
-
-    public function test_installment_status_transitions(): void
+    public function testTheStatusFollowsPaymentsAndTheDueDate(): void
     {
-        $org = $this->makeOrganisation();
-        $project = $this->makeProject($org);
+        $project     = $this->makeProject($this->makeOrganisation());
+        $installment = $this->makeInstallment($project, ['amount' => 50000, 'due_date' => date('Y-m-d', strtotime('-3 days'))]);
 
-        $inst = $project->installments()->create([
-            'organisation_id' => $org->id,
-            'label' => 'Milestone 1',
-            'amount' => 50000,
-            'due_date' => now()->subDays(3),
-            'sort_order' => 1,
-        ]);
-        $inst->syncStatus();
-        $this->assertSame('overdue', $inst->fresh()->effective_status);
+        $installment->syncStatus();
+        $this->seeInDatabase('installments', ['id' => $installment->id, 'status' => 'overdue']);
 
-        // Partial payment — still overdue (past due with a balance)
-        $project->payments()->create([
-            'organisation_id' => $org->id, 'installment_id' => $inst->id,
-            'kind' => 'installment', 'amount' => 20000, 'method' => 'cash', 'paid_on' => now(),
-        ]);
-        $inst->load('payments');
-        $this->assertEquals(20000, $inst->paid);
-        $this->assertEquals(30000, $inst->balance);
-        $this->assertSame('overdue', $inst->effective_status);
+        $this->pay($installment, 20000);
+        $installment = $this->fresh(InstallmentModel::class, $installment);
+        $this->assertSame(20000.0, $installment->paid);
+        $this->assertSame(30000.0, $installment->balance);
+        $this->assertSame('overdue', $installment->effective_status); // still past due
 
-        // Settle the rest — paid
-        $project->payments()->create([
-            'organisation_id' => $org->id, 'installment_id' => $inst->id,
-            'kind' => 'installment', 'amount' => 30000, 'method' => 'cash', 'paid_on' => now(),
-        ]);
-        $inst->load('payments');
-        $this->assertSame('paid', $inst->effective_status);
-        $this->assertEquals(0, $inst->balance);
+        $this->pay($installment, 30000);
+        $installment->syncStatus();
+        $this->assertSame('paid', $installment->effective_status);
+        $this->assertSame(0.0, $installment->balance);
+        $this->seeInDatabase('installments', ['id' => $installment->id, 'status' => 'paid']);
     }
 
-    public function test_future_unpaid_installment_is_pending(): void
+    public function testBeforeTheDueDateItIsPendingOrPartial(): void
     {
-        $org = $this->makeOrganisation();
-        $project = $this->makeProject($org);
-        $inst = $project->installments()->create([
-            'organisation_id' => $org->id, 'label' => 'Deposit',
-            'amount' => 10000, 'due_date' => now()->addWeek(), 'sort_order' => 1,
-        ]);
-        $this->assertSame('pending', $inst->effective_status);
+        $project     = $this->makeProject($this->makeOrganisation());
+        $installment = $this->makeInstallment($project, ['amount' => 10000, 'due_date' => date('Y-m-d', strtotime('+7 days'))]);
+        $this->assertSame('pending', $installment->effective_status);
+
+        $this->pay($installment, 4000);
+        $this->assertSame('partial', $this->fresh(InstallmentModel::class, $installment)->effective_status);
     }
 
-    public function test_owner_can_add_an_installment(): void
+    public function testInstallmentsAreAddedInOrder(): void
     {
-        $org = $this->makeOrganisation();
-        $owner = $this->makeOwner($org);
-        $project = $this->makeProject($org);
+        $owner   = $this->makeOwner();
+        $project = $this->makeProject($owner->getOrganisation());
+        $this->actingAs($owner);
 
-        $this->actingAs($owner)
-            ->post("/projects/{$project->id}/installments", ['label' => 'Deposit', 'amount' => 15000])
-            ->assertRedirect();
+        $this->send('POST', "projects/{$project->id}/installments", ['label' => 'Deposit', 'amount' => 15000])->assertRedirect();
+        $this->send('POST', "projects/{$project->id}/installments", ['label' => 'Balance', 'amount' => 5000])->assertRedirect();
 
-        $this->assertDatabaseHas('installments', [
-            'project_id' => $project->id, 'label' => 'Deposit', 'amount' => 15000,
+        $this->seeInDatabase('installments', ['project_id' => $project->id, 'label' => 'Deposit', 'sort_order' => 1, 'status' => 'pending']);
+        $this->seeInDatabase('installments', ['project_id' => $project->id, 'label' => 'Balance', 'sort_order' => 2]);
+    }
+
+    public function testAMistakeIsShownWithoutChangingAnything(): void
+    {
+        $owner   = $this->makeOwner();
+        $project = $this->makeProject($owner->getOrganisation());
+        $this->actingAs($owner);
+
+        $response = $this->htmx('POST', "projects/{$project->id}/installments", ['label' => 'Deposit', 'amount' => '-5']);
+
+        $this->assertSame('danger', $this->flashOf($response)['level']);
+        $this->assertStringContainsString('amount', $this->flashOf($response)['message']);
+        $response->assertSee('No installment plan yet.');
+        $this->seeNumRecords(0, 'installments', []);
+    }
+
+    public function testRemovingAnInstallmentKeepsItsPayments(): void
+    {
+        $owner       = $this->makeOwner();
+        $project     = $this->makeProject($owner->getOrganisation());
+        $installment = $this->makeInstallment($project);
+        $this->pay($installment, 100);
+        $this->actingAs($owner);
+
+        $this->htmx('DELETE', "projects/{$project->id}/installments/{$installment->id}")->assertOK();
+
+        $this->seeNumRecords(0, 'installments', []);
+        $this->seeInDatabase('payments', ['project_id' => $project->id, 'installment_id' => null, 'amount' => 100]);
+    }
+
+    private function makeInstallment(Project $project, array $attributes = []): Installment
+    {
+        $installments = model(InstallmentModel::class);
+
+        return $installments->find($installments->insert($attributes + [
+            'organisation_id' => $project->organisation_id,
+            'project_id'      => $project->id,
+            'label'           => 'Milestone 1',
+            'amount'          => 1000,
+            'sort_order'      => 1,
+        ]));
+    }
+
+    private function pay(Installment $installment, float $amount): void
+    {
+        model(PaymentModel::class)->insert([
+            'organisation_id' => $installment->organisation_id, 'project_id' => $installment->project_id,
+            'installment_id'  => $installment->id, 'kind' => 'installment', 'amount' => $amount,
+            'method'          => 'cash', 'paid_on' => date('Y-m-d'),
         ]);
     }
 }

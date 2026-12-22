@@ -2,9 +2,8 @@
 
 namespace App\Pdf;
 
-use App\Models\Document;
-use App\Models\Organisation;
-use Illuminate\Support\Facades\Storage;
+use App\Entities\Document;
+use App\Entities\Organisation;
 use TCPDF;
 
 /**
@@ -142,7 +141,7 @@ abstract class BasePdfTemplate extends TCPDF
     protected function brandMasthead(float $x, float $y, float $maxH = 13): float
     {
         $org = $this->org;
-        $logo = $org->logo_path ? Storage::disk('public')->path($org->logo_path) : null;
+        $logo = $org->logo_path ? upload_path($org->logo_path) : null;
 
         if ($logo && is_file($logo)) {
             try {
