@@ -6,99 +6,62 @@
 <?= $this->endSection() ?>
 
 <?= $this->section('content') ?>
-<?php /* Status summary pills */ ?>
+<?php /* How many there are of each status; click to see only those */ ?>
 <div class="row g-3 mb-4">
-    <?php foreach (['draft' => 'secondary', 'quoted' => 'info', 'active' => 'primary', 'completed' => 'success', 'cancelled' => 'danger'] as $status => $color): ?>
-        <div class="col-6 col-md-4 col-xl-2">
-            <div class="card mb-0 text-center py-2">
+    <?php foreach (\App\Entities\Project::STATUSES as $name): ?>
+        <div class="col-4 col-md">
+            <a href="<?= route('projects.index', $name === $status ? [] : ['status' => $name]) ?>" class="card h-100 mb-0 text-center text-decoration-none <?= $name === $status ? 'border-primary' : '' ?>">
                 <div class="card-body p-2">
-                    <h4 class="mb-0 text-<?= esc($color) ?>"><?= esc($statusCounts[$status] ?? 0) ?></h4>
-                    <small class="text-muted text-capitalize"><?= esc($status) ?></small>
+                    <div class="fs-4 fw-semibold text-<?= esc(\App\Entities\Project::badgeFor($name)) ?>"><?= esc($statusCounts[$name] ?? 0) ?></div>
+                    <small class="text-muted text-capitalize"><?= esc($name) ?></small>
                 </div>
-            </div>
+            </a>
         </div>
     <?php endforeach ?>
 </div>
 
 <div class="card">
-    <div class="card-header d-flex align-items-center justify-content-between pb-0">
-        <h5>All Projects</h5>
-        <a href="<?= route('projects.create') ?>"
-           hx-get="<?= route('projects.create') ?>" hx-target="#app-modal-content"
-           class="btn btn-primary btn-sm">
-            <i class="bi bi-plus-lg me-1"></i>New Project
-        </a>
+    <div class="card-header d-flex flex-wrap align-items-center justify-content-between gap-2">
+        <form method="GET" class="d-flex flex-wrap align-items-center gap-2">
+            <?php if ($status !== ''): ?><input type="hidden" name="status" value="<?= esc($status) ?>"><?php endif ?>
+            <input type="search" name="q" class="form-control form-control-sm w-auto" value="<?= esc($search) ?>" placeholder="Project or client" aria-label="Search">
+            <?php if ($status !== '' || $search !== ''): ?><a href="<?= route('projects.index') ?>" class="small fw-normal">Show all</a><?php endif ?>
+        </form>
+        <?= modal_link(route('projects.create'), 'New project', 'btn btn-primary btn-sm', 'plus-lg') ?>
     </div>
     <div class="card-body p-0">
         <?php if ($projects === []): ?>
-            <div class="text-center py-5 text-muted">
-                <i data-feather="briefcase" style="width:40px;height:40px;opacity:.3"
-                   class="d-block mx-auto mb-3"></i>
-                <p class="mb-2">No projects yet.</p>
-                <a href="<?= route('projects.create') ?>"
-                   hx-get="<?= route('projects.create') ?>" hx-target="#app-modal-content"
-                   class="btn btn-primary btn-sm">
-                    Create your first project
-                </a>
-            </div>
+            <?= view('partials/empty', [
+                'icon'   => 'kanban',
+                'text'   => $status !== '' || $search !== '' ? 'No projects found.' : 'No projects yet.',
+                'button' => modal_link(route('projects.create'), 'New project'),
+            ], ['saveData' => false]) ?>
         <?php else: ?>
             <div class="table-responsive">
-                <table class="table table-hover mb-0">
-                    <thead class="table-light">
+                <table class="table table-clean table-hover align-middle mb-0">
+                    <thead>
                     <tr>
                         <th>Project</th>
-                        <th>Client</th>
+                        <th class="d-none d-sm-table-cell">Client</th>
                         <th>Status</th>
-                        <th>Due Date</th>
-                        <th class="text-end">Actions</th>
+                        <th class="d-none d-md-table-cell">Due</th>
+                        <th></th>
                     </tr>
                     </thead>
                     <tbody>
                     <?php foreach ($projects as $project): ?>
                         <tr>
                             <td>
-                                <a href="<?= route('projects.show', $project) ?>"
-                                   class="fw-semibold text-dark d-block">
-                                    <?= esc($project->title) ?>
-                                </a>
-                                <small class="text-muted">
-                                    <?= esc($project->deliverables_count) ?>
-                                    deliverable<?= $project->deliverables_count !== 1 ? 's' : '' ?>
-                                </small>
+                                <a href="<?= route('projects.show', $project) ?>" class="fw-semibold"><?= esc($project->title) ?></a>
+                                <div class="text-muted small"><?= esc($project->deliverables_count) ?> deliverable<?= $project->deliverables_count !== 1 ? 's' : '' ?></div>
+                                <div class="small d-sm-none"><?= esc($project->client->name) ?></div>
                             </td>
-                            <td>
-                                <a href="<?= route('clients.show', $project->client) ?>"
-                                   class="text-muted">
-                                    <?= esc($project->client->name) ?>
-                                </a>
-                            </td>
-                            <td>
-                                <span class="badge badge-light-<?= esc($project->status_badge) ?> text-capitalize">
-                                    <?= esc($project->status) ?>
-                                </span>
-                            </td>
-                            <td class="text-muted f-14">
-                                <?= esc($project->due_date?->format('d M Y') ?? '—') ?>
-                            </td>
-                            <td class="text-end">
-                                <a href="<?= route('projects.show', $project) ?>"
-                                   class="btn btn-light btn-sm me-1" title="View">
-                                    <i data-feather="eye" style="width:13px;height:13px"></i>
-                                </a>
-                                <a href="<?= route('projects.edit', $project) ?>"
-                                   hx-get="<?= route('projects.edit', $project) ?>" hx-target="#app-modal-content"
-                                   class="btn btn-light btn-sm me-1" title="Edit">
-                                    <i class="bi bi-pencil"></i>
-                                </a>
-                                <form method="POST"
-                                      action="<?= route('projects.destroy', $project) ?>"
-                                      class="d-inline"
-                                      onsubmit="return confirm('Delete this project? All deliverables and costs will be lost.')">
-                                    <?= csrf_field() ?> <input type="hidden" name="_method" value="DELETE">
-                                    <button type="submit" class="btn btn-light btn-sm text-danger" title="Delete">
-                                        <i data-feather="trash-2" style="width:13px;height:13px"></i>
-                                    </button>
-                                </form>
+                            <td class="d-none d-sm-table-cell"><a href="<?= route('clients.show', $project->client) ?>" class="text-body text-decoration-none"><?= esc($project->client->name) ?></a></td>
+                            <td><span class="badge badge-soft-<?= esc($project->status_badge) ?> text-capitalize"><?= esc($project->status) ?></span></td>
+                            <td class="small text-nowrap d-none d-md-table-cell <?= $project->status === 'active' && is_past($project->due_date) ? 'text-danger' : 'text-muted' ?>"><?= nice_date($project->due_date) ?></td>
+                            <td class="text-end text-nowrap">
+                                <?= modal_link(route('projects.edit', $project), '', 'btn btn-light btn-sm', 'pencil', 'Edit') ?>
+                                <?= post_button(route('projects.destroy', $project), '', 'btn btn-light btn-sm text-danger', 'trash', 'DELETE', 'Delete this project and everything in it?', title: 'Delete') ?>
                             </td>
                         </tr>
                     <?php endforeach ?>

@@ -12,10 +12,13 @@ class DocumentLineModel extends Model
     protected $useTimestamps = true;
     protected $allowedFields = [
         'document_id',
+        'item_id',
+        'subscription_id',
         'name',
         'description',
         'quantity',
         'unit_price',
+        'unit_cost',
         'total_price',
         'tax_rate',
         'sort_order',

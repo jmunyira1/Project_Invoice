@@ -6,101 +6,39 @@
 <?= $this->endSection() ?>
 
 <?= $this->section('content') ?>
-<div class="card">
-    <div class="card-header d-flex align-items-center justify-content-between pb-0">
-        <h5>All Documents</h5>
-        <a href="<?= route('documents.create') ?>"
-           hx-get="<?= route('documents.create') ?>" hx-target="#app-modal-content"
-           class="btn btn-primary btn-sm">
-            <i class="bi bi-plus-lg me-1"></i>New Document
-        </a>
-    </div>
+<?php $link = static fn (array $change): string => route('documents.index', array_filter($change + ['type' => $type, 'status' => $status, 'q' => $search], static fn ($v): bool => $v !== '')) ?>
+<div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+    <ul class="nav nav-pills small">
+        <?php foreach (['' => 'All', 'invoice' => 'Invoices', 'quote' => 'Quotes', 'receipt' => 'Receipts', 'delivery_note' => 'Delivery notes'] as $value => $label): ?>
+            <li class="nav-item"><a class="nav-link py-1 px-2 <?= $type === $value ? 'active' : '' ?>" href="<?= $link(['type' => $value, 'status' => '']) ?>"><?= $label ?></a></li>
+        <?php endforeach ?>
+    </ul>
+    <?= view('documents/_new_menu', [], ['saveData' => false]) ?>
+</div>
 
+<div class="card">
+    <div class="card-header d-flex flex-wrap align-items-center justify-content-between gap-2">
+        <form method="GET" class="d-flex flex-wrap gap-2">
+            <?php if ($type !== ''): ?><input type="hidden" name="type" value="<?= esc($type) ?>"><?php endif ?>
+            <select name="status" class="form-select form-select-sm w-auto" aria-label="Status" onchange="this.form.submit()">
+                <option value="">Any status</option>
+                <?php foreach ($statuses as $value => $label): ?>
+                    <option value="<?= esc($value) ?>"<?= $value === $status ? ' selected' : '' ?>><?= esc($label) ?></option>
+                <?php endforeach ?>
+            </select>
+            <input type="search" name="q" class="form-control form-control-sm w-auto" value="<?= esc($search) ?>" placeholder="Number, client or project" aria-label="Search">
+        </form>
+        <?php if ($owed !== null): ?><span class="fw-semibold"><?= money($owed) ?> <span class="text-muted fw-normal">to be paid</span></span><?php endif ?>
+    </div>
     <div class="card-body p-0">
         <?php if ($documents === []): ?>
-            <div class="text-center py-5 text-muted">
-                <i data-feather="file-text" style="width:40px;height:40px;opacity:.3"
-                   class="d-block mx-auto mb-3"></i>
-                <p class="mb-2">No documents yet.</p>
-                <a href="<?= route('documents.create') ?>"
-                   hx-get="<?= route('documents.create') ?>" hx-target="#app-modal-content"
-                   class="btn btn-primary btn-sm">
-                    Create your first document
-                </a>
-            </div>
+            <?= view('partials/empty', [
+                'icon'   => 'file-earmark-text',
+                'text'   => $search !== '' || $status !== '' || $type !== '' ? 'Nothing found.' : 'No documents yet. Write your first invoice or quote.',
+                'button' => '<a href="' . route('documents.create', ['type' => $type === '' || $type === 'receipt' ? 'invoice' : $type]) . '" class="btn btn-primary btn-sm">Write one</a>',
+            ], ['saveData' => false]) ?>
         <?php else: ?>
-            <div class="table-responsive">
-                <table class="table table-hover mb-0">
-                    <thead class="table-light">
-                    <tr>
-                        <th>Number</th>
-                        <th>Type</th>
-                        <th>Project / Client</th>
-                        <th>Issue Date</th>
-                        <th>Status</th>
-                        <th class="text-end">Total</th>
-                        <th class="text-end">Actions</th>
-                    </tr>
-                    </thead>
-                    <tbody>
-                    <?php foreach ($documents as $doc): ?>
-                        <tr>
-                            <td>
-                                <a href="<?= route('documents.show', $doc) ?>"
-                                   class="fw-semibold text-dark">
-                                    <?= esc($doc->number) ?>
-                                </a>
-                            </td>
-                            <td>
-                                <span class="d-flex align-items-center gap-1 text-muted f-13">
-                                    <i data-feather="<?= esc($doc->type_icon) ?>"
-                                       style="width:13px;height:13px"></i>
-                                    <?= esc($doc->type_label) ?>
-                                </span>
-                            </td>
-                            <td>
-                                <span class="fw-semibold f-13"><?= esc($doc->project->title) ?></span>
-                                <br>
-                                <small class="text-muted"><?= esc($doc->project->client->name) ?></small>
-                            </td>
-                            <td class="text-muted f-13">
-                                <?= esc($doc->issue_date->format('d M Y')) ?>
-                            </td>
-                            <td>
-                                <span class="badge badge-light-<?= esc($doc->status_badge) ?>">
-                                    <?= esc($doc->status_label) ?>
-                                </span>
-                            </td>
-                            <td class="text-end fw-semibold">
-                                <?= esc($currency) ?>
-                                <?= number_format($doc->amount, 2) ?>
-                            </td>
-                            <td class="text-end">
-                                <a href="<?= route('documents.show', $doc) ?>"
-                                   class="btn btn-light btn-sm me-1" title="View">
-                                    <i data-feather="eye" style="width:13px;height:13px"></i>
-                                </a>
-                                <a href="<?= route('documents.pdf', $doc) ?>"
-                                   class="btn btn-light btn-sm me-1" title="PDF" target="_blank">
-                                    <i data-feather="download" style="width:13px;height:13px"></i>
-                                </a>
-                                <form method="POST"
-                                      action="<?= route('documents.destroy', $doc) ?>"
-                                      class="d-inline"
-                                      onsubmit="return confirm('Delete this document?')">
-                                    <?= csrf_field() ?> <input type="hidden" name="_method" value="DELETE">
-                                    <button type="submit"
-                                            class="btn btn-light btn-sm text-danger"
-                                            title="Delete">
-                                        <i data-feather="trash-2" style="width:13px;height:13px"></i>
-                                    </button>
-                                </form>
-                            </td>
-                        </tr>
-                    <?php endforeach ?>
-                    </tbody>
-                </table>
-            </div>
+            <?= view('documents/_table', ['documents' => $documents], ['saveData' => false]) ?>
             <?php if ($pager->getPageCount() > 1): ?>
                 <div class="p-3 border-top"><?= $pager->links('default', 'bootstrap') ?></div>
             <?php endif ?>

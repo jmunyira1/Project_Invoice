@@ -13,7 +13,7 @@ database.default.database = project_invoice
 database.default.username = root
 database.default.password =
 
-# Emails ("Forgot password?" sends one). log writes them to writable/logs
+# Emails: invoices, reminders and "Forgot password?". log writes them to writable/logs
 # instead of sending them. For a real site:
 #   email.protocol = smtp
 #   email.SMTPHost = mail.example.com

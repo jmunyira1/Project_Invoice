@@ -2,8 +2,10 @@
 
 namespace App\Validation;
 
+use CodeIgniter\I18n\Time;
+
 /**
- * Validation rules the Laravel version had built in and CodeIgniter lacks.
+ * Validation rules that CodeIgniter lacks.
  */
 class AppRules
 {
@@ -25,6 +27,32 @@ class AppRules
         $b = strtotime((string) $other);
 
         return $a !== false && $b !== false && $a >= $b;
+    }
+
+    /**
+     * A date (2026-12-23) with a year that can be right. When someone types
+     * the year as "26", browsers send 0026-12-23.
+     */
+    public function sensible_date(mixed $value): bool
+    {
+        return is_sensible_date($value);
+    }
+
+    /**
+     * For money that came in or went out.
+     */
+    public function not_in_future(mixed $value): bool
+    {
+        return (string) $value <= Time::today()->toDateString();
+    }
+
+    /**
+     * For what comes back every month: with 2006 instead of 2026 it would be
+     * added for twenty years.
+     */
+    public function not_over_a_year_ago(mixed $value): bool
+    {
+        return (string) $value >= Time::today()->subYears(1)->toDateString();
     }
 
     /**

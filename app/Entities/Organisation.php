@@ -2,9 +2,11 @@
 
 namespace App\Entities;
 
+use App\Models\AccountModel;
 use App\Models\DocumentModel;
 use App\Models\TemplateModel;
 use CodeIgniter\I18n\Time;
+use DateTimeImmutable;
 
 class Organisation extends BaseEntity
 {
@@ -14,6 +16,9 @@ class Organisation extends BaseEntity
         'default_tax_rate'    => 'float',
         'etims_enabled'       => 'boolean',
         'default_template_id' => '?integer',
+        'invoice_due_days'    => 'integer',
+        'quote_valid_days'    => 'integer',
+        'money_since'         => '?datetime',
     ];
 
     /**
@@ -34,6 +39,41 @@ class Organisation extends BaseEntity
         return $this->relation('defaultTemplate', fn () => $this->default_template_id
             ? model(TemplateModel::class)->find($this->default_template_id)
             : null);
+    }
+
+    /**
+     * The accounts that clients can pay into, with how to do that.
+     *
+     * @return list<Account>
+     */
+    public function getPayToAccounts(): array
+    {
+        return $this->relation('payToAccounts', fn () => $this->id
+            ? model(AccountModel::class)->where('organisation_id', $this->id)->where('closed_at', null)
+                ->where('pay_to IS NOT NULL')->where('pay_to !=', '')->orderBy('id')->findAll()
+            : []);
+    }
+
+    /**
+     * The template for a new document: the default one, or else the first.
+     */
+    public function templateId(): int
+    {
+        return $this->default_template_id ?? model(TemplateModel::class)->orderBy('slug')->first()->id;
+    }
+
+    /**
+     * When a document issued on this day is due (or a quote stops being valid).
+     */
+    public function dueDate(string $type, string $issueDate): ?string
+    {
+        $days = match ($type) {
+            'invoice' => $this->invoice_due_days,
+            'quote'   => $this->quote_valid_days,
+            default   => null,
+        };
+
+        return $days === null ? null : (new DateTimeImmutable("{$issueDate} +{$days} days"))->format('Y-m-d');
     }
 
     /**

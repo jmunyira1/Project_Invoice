@@ -2,15 +2,23 @@
 
 namespace Tests\Support;
 
+use App\Entities\Account;
 use App\Entities\Client;
 use App\Entities\Document;
+use App\Entities\Expense;
 use App\Entities\Organisation;
+use App\Entities\Payment;
 use App\Entities\Project;
 use App\Entities\User;
+use App\Libraries\Settlement;
+use App\Models\AccountModel;
 use App\Models\ClientModel;
 use App\Models\DeliverableModel;
 use App\Models\DocumentLineModel;
 use App\Models\DocumentModel;
+use App\Models\ExpenseCategoryModel;
+use App\Models\ExpenseModel;
+use App\Models\ExpensePaymentModel;
 use App\Models\OrganisationModel;
 use App\Models\ProjectModel;
 use App\Models\TemplateModel;
@@ -34,6 +42,11 @@ abstract class AppTestCase extends CIUnitTestCase
     use DatabaseTestTrait;
     use FeatureTestTrait;
 
+    /**
+     * As strict as MySQL 8, which a live server may use. XAMPP is not.
+     */
+    public const SQL_MODE = "SET SESSION sql_mode = 'ONLY_FULL_GROUP_BY,STRICT_ALL_TABLES,NO_ZERO_IN_DATE,NO_ZERO_DATE,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION'";
+
     protected $migrate     = true;
     protected $migrateOnce = true;
     protected $refresh     = true;
@@ -47,6 +60,8 @@ abstract class AppTestCase extends CIUnitTestCase
 
         // Hashing is slow on purpose; the tests need not be.
         config('Auth')->hashCost = 4;
+        service('routes')->loadRoutes(); // for code that makes links and is called without a request
+        $this->db->query(self::SQL_MODE);
         $this->db->transBegin();
     }
 
@@ -138,15 +153,16 @@ abstract class AppTestCase extends CIUnitTestCase
     }
 
     /**
-     * A document with one line.
+     * A document with one line, for a project or for a client without one.
      */
-    protected function makeDocument(Project $project, float $net, float $taxRate = 0, array $attributes = []): Document
+    protected function makeDocument(Client|Project $for, float $net, float $taxRate = 0, array $attributes = []): Document
     {
         $documents = model(DocumentModel::class);
         $id        = $documents->insert($attributes + [
-            'organisation_id' => $project->organisation_id,
-            'project_id'      => $project->id,
-            'template_id'     => $project->organisation->default_template_id,
+            'organisation_id' => $for->organisation_id,
+            'client_id'       => $for instanceof Project ? $for->client_id : $for->id,
+            'project_id'      => $for instanceof Project ? $for->id : null,
+            'template_id'     => model(OrganisationModel::class)->find($for->organisation_id)->default_template_id,
             'type'            => 'invoice',
             'number'          => 'TEST-' . ++self::$sequence,
             'issue_date'      => date('Y-m-d'),
@@ -161,6 +177,70 @@ abstract class AppTestCase extends CIUnitTestCase
         ]);
 
         return $documents->find($id);
+    }
+
+    /**
+     * An invoice the client has.
+     */
+    protected function makeInvoice(Client|Project $for, float $net, float $taxRate = 0, array $attributes = []): Document
+    {
+        return $this->makeDocument($for, $net, $taxRate, $attributes + ['sent_at' => date('Y-m-d H:i:s')]);
+    }
+
+    /**
+     * Money received from a client: for an invoice, a project, or neither.
+     */
+    protected function pay(Client|Document|Project $for, float $amount, array $attributes = []): Payment
+    {
+        return (new Settlement())->receive($attributes + [
+            'organisation_id' => $for->organisation_id,
+            'client_id'       => $for instanceof Client ? $for->id : $for->client_id,
+            'project_id'      => $for instanceof Project ? $for->id : ($for instanceof Document ? $for->project_id : null),
+            'account_id'      => $this->accountOf($for->organisation_id)->id,
+            'amount'          => $amount,
+            'method'          => 'mpesa',
+            'paid_on'         => date('Y-m-d'),
+        ], $for instanceof Document ? $for : null);
+    }
+
+    /**
+     * One of the accounts that every organisation starts with.
+     */
+    protected function accountOf(int $organisationId, string $type = 'mpesa'): Account
+    {
+        return model(AccountModel::class)->where('organisation_id', $organisationId)->where('type', $type)->first();
+    }
+
+    protected function categoryOf(int $organisationId, string $name = 'Transport & travel'): int
+    {
+        return model(ExpenseCategoryModel::class)->where('organisation_id', $organisationId)->where('name', $name)->first()->id;
+    }
+
+    /**
+     * An expense, not paid yet.
+     */
+    protected function makeExpense(int $organisationId, float $amount, array $attributes = []): Expense
+    {
+        $expenses = model(ExpenseModel::class);
+
+        return $expenses->find($expenses->insert($attributes + [
+            'organisation_id' => $organisationId,
+            'category_id'     => $this->categoryOf($organisationId),
+            'title'           => 'Taxi',
+            'amount'          => $amount,
+            'incurred_on'     => date('Y-m-d'),
+        ]));
+    }
+
+    protected function payExpense(Expense $expense, float $amount, array $attributes = []): int
+    {
+        return model(ExpensePaymentModel::class)->insert($attributes + [
+            'organisation_id' => $expense->organisation_id,
+            'expense_id'      => $expense->id,
+            'account_id'      => $this->accountOf($expense->organisation_id)->id,
+            'amount'          => $amount,
+            'paid_on'         => date('Y-m-d'),
+        ]);
     }
 
     /**

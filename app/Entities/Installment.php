@@ -21,12 +21,14 @@ class Installment extends BaseEntity
     // ── Relations ──────────────────────────────────────────────────
 
     /**
+     * Payments recorded for this installment, refunds included.
+     *
      * @return list<Payment>
      */
     public function getPayments(): array
     {
         return $this->relation('payments', fn () => model(PaymentModel::class)
-            ->where('installment_id', $this->id)->orderBy('id')->findAll());
+            ->where('installment_id', $this->id)->where('voided_at', null)->orderBy('id')->findAll());
     }
 
     public function getDocument(): ?Document
@@ -38,21 +40,22 @@ class Installment extends BaseEntity
 
     // ── Computed ───────────────────────────────────────────────────
 
+    /**
+     * Once it is invoiced, what counts is what was paid of the invoice.
+     */
     public function getPaid(): float
     {
-        return self::sum($this->getPayments(), 'amount');
+        return $this->getDocument()?->total_paid ?? round(self::sum($this->getPayments(), 'signed_value'), 2);
     }
 
     public function getBalance(): float
     {
-        return round($this->amount - $this->getPaid(), 2);
+        return $this->getDocument()?->balance ?? round($this->amount - $this->getPaid(), 2);
     }
 
     public function getIsOverdue(): bool
     {
-        return $this->due_date !== null
-            && $this->getBalance() > 0
-            && $this->due_date->isPast();
+        return is_past($this->due_date) && $this->getBalance() > 0;
     }
 
     /**
@@ -103,7 +106,7 @@ class Installment extends BaseEntity
      */
     public function syncStatus(): void
     {
-        $this->unsetRelation('payments');
+        $this->unsetRelation('payments')->unsetRelation('document');
 
         model(InstallmentModel::class)->update($this->id, ['status' => $this->getEffectiveStatus()]);
     }

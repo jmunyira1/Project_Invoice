@@ -9,7 +9,7 @@ class Deliverables extends BaseController
 {
     private const RULES = [
         'name'        => 'required|max_length[255]',
-        'description' => 'permit_empty',
+        'description' => 'permit_empty|max_length[5000]',
         'quantity'    => 'required|numeric|greater_than_equal_to[0.01]|less_than[100000000]',
         'unit_price'  => ['label' => 'Unit price', 'rules' => 'required|numeric|greater_than_equal_to[0]|less_than[10000000000000]'],
         'tax_rate'    => ['label' => 'Tax rate', 'rules' => 'permit_empty|numeric|greater_than_equal_to[0]|less_than_equal_to[100]'],

@@ -18,7 +18,38 @@
     <?= vite_tags() ?>
 </head>
 
-<?php $user = auth()->user(); $org = current_org() ?>
+<?php
+$user  = auth()->user();
+$org   = current_org();
+$owner = $user->isOwner();
+$todo ??= $org === null ? [] : \App\Libraries\ToDo::items($org, $owner); // the dashboard has it already
+
+// Heading => [route, active on, icon, text], ...
+$menu = [
+    'GENERAL' => [['dashboard', 'dashboard', 'house-door', 'Dashboard']],
+    'SALES'   => [
+        ['clients.index', 'clients.*', 'people', 'Clients'],
+        ['projects.index', 'projects.*', 'kanban', 'Projects'],
+        ['documents.index', 'documents.*', 'file-earmark-text', 'Documents'],
+        ['subscriptions.index', 'subscriptions.*', 'arrow-repeat', 'Repeat services'],
+        ['items.index', 'items.*', 'box-seam', 'Products & services'],
+    ],
+    'MONEY' => [
+        ['payments.index', 'payments.*', 'cash-coin', 'Payments'],
+        ['expenses.index', '*expense*', 'receipt', 'Expenses'],
+        ['suppliers.index', 'suppliers.*', 'truck', 'Suppliers'],
+        ...($owner ? [
+            ['accounts.index', 'accounts.*', 'wallet2', 'Accounts'],
+            ['reports.index', 'reports.*', 'graph-up-arrow', 'Reports'],
+        ] : []),
+    ],
+    ...($owner ? ['SETTINGS' => [
+        ['templates.index', 'templates.*', 'layout-text-window-reverse', 'Templates'],
+        ['settings.index', 'settings.*', 'gear', 'Organisation'],
+    ]] : []),
+    ...($user->isSuperAdmin() ? ['SUPER ADMIN' => [['admin.dashboard', 'admin.*', 'shield-lock', 'Admin Panel']]] : []),
+];
+?>
 <body class="layout-fixed sidebar-expand-lg bg-body-tertiary">
 <div id="htmx-progress"></div>
 
@@ -28,20 +59,33 @@
     <nav class="app-header navbar navbar-expand bg-body">
         <div class="container-fluid">
 
-            <ul class="navbar-nav">
+            <ul class="navbar-nav align-items-center">
                 <li class="nav-item">
                     <a class="nav-link" data-lte-toggle="sidebar" href="#" role="button">
-                        <i class="bi bi-list fs-4"></i>
+                        <i class="bi bi-list fs-4 lh-1 d-block"></i>
                     </a>
                 </li>
                 <li class="nav-item d-none d-md-block">
-                    <span class="navbar-text badge text-bg-primary-subtle text-primary fw-normal fs-6">
-                        <?= esc(org_name()) ?>
-                    </span>
+                    <span class="navbar-text"><?= esc(org_name()) ?></span>
                 </li>
             </ul>
 
             <ul class="navbar-nav ms-auto align-items-center">
+
+                <?php /* Record something new, from any page */ ?>
+                <li class="nav-item dropdown me-1">
+                    <button type="button" class="btn btn-primary btn-sm dropdown-toggle" data-bs-toggle="dropdown"><?= icon('plus-lg') ?>New</button>
+                    <div class="dropdown-menu dropdown-menu-end shadow">
+                        <a class="dropdown-item" href="<?= route('documents.create', ['type' => 'invoice']) ?>"><?= icon('file-earmark-text', 'me-2') ?>Invoice</a>
+                        <a class="dropdown-item" href="<?= route('documents.create', ['type' => 'quote']) ?>"><?= icon('file-text', 'me-2') ?>Quote</a>
+                        <?= modal_link(route('payments.create'), 'Payment from a client', 'dropdown-item', 'cash-coin') ?>
+                        <?= modal_link(route('expenses.create'), 'Expense', 'dropdown-item', 'receipt') ?>
+                        <?php if ($owner): ?><?= modal_link(route('moves.create', ['direction' => 'both']), 'Move between accounts', 'dropdown-item', 'arrow-left-right') ?><?php endif ?>
+                        <div class="dropdown-divider"></div>
+                        <?= modal_link(route('clients.create'), 'Client', 'dropdown-item', 'person-plus') ?>
+                        <?= modal_link(route('projects.create'), 'Project', 'dropdown-item', 'kanban') ?>
+                    </div>
+                </li>
 
                 <?php /* Dark mode toggle */ ?>
                 <li class="nav-item">
@@ -57,15 +101,20 @@
                     </a>
                 </li>
 
-                <?php /* Notifications */ ?>
+                <?php /* What needs doing */ ?>
                 <li class="nav-item dropdown">
-                    <a class="nav-link" data-bs-toggle="dropdown" href="#" role="button">
+                    <a class="nav-link position-relative" data-bs-toggle="dropdown" href="#" role="button" aria-label="What needs doing: <?= count($todo) ?>">
                         <i class="bi bi-bell"></i>
+                        <?php if ($todo !== []): ?><span class="navbar-badge badge text-bg-danger"><?= count($todo) ?></span><?php endif ?>
                     </a>
-                    <div class="dropdown-menu dropdown-menu-end shadow" style="min-width:16rem">
-                        <span class="dropdown-header">Notifications</span>
+                    <div class="dropdown-menu dropdown-menu-end shadow todo-menu">
+                        <span class="dropdown-header">What needs doing</span>
                         <div class="dropdown-divider"></div>
-                        <p class="text-center text-muted small py-3 mb-0">No new notifications</p>
+                        <?php if ($todo === []): ?>
+                            <p class="text-center text-muted small py-3 mb-0">Nothing is waiting for you.</p>
+                        <?php else: ?>
+                            <div class="list-group list-group-flush small"><?= view('partials/todo', ['items' => $todo], ['saveData' => false]) ?></div>
+                        <?php endif ?>
                     </div>
                 </li>
 
@@ -89,7 +138,7 @@
                         <a class="dropdown-item" href="<?= route('profile.edit') ?>">
                             <i class="bi bi-person me-2"></i>Profile
                         </a>
-                        <?php if ($user->isOwner()): ?>
+                        <?php if ($owner): ?>
                             <a class="dropdown-item" href="<?= route('settings.index') ?>">
                                 <i class="bi bi-gear me-2"></i>Settings
                             </a>
@@ -127,77 +176,17 @@
         <div class="sidebar-wrapper">
             <nav class="mt-2">
                 <ul class="nav sidebar-menu flex-column" data-lte-toggle="treeview" role="menu">
-
-                    <li class="nav-header">GENERAL</li>
-                    <li class="nav-item">
-                        <a href="<?= route('dashboard') ?>"
-                           class="nav-link <?= route_is('dashboard') ? 'active' : '' ?>">
-                            <i class="nav-icon bi bi-house-door"></i>
-                            <p>Dashboard</p>
-                        </a>
-                    </li>
-
-                    <li class="nav-header">BUSINESS</li>
-                    <li class="nav-item">
-                        <a href="<?= route('clients.index') ?>"
-                           class="nav-link <?= route_is('clients.*') ? 'active' : '' ?>">
-                            <i class="nav-icon bi bi-people"></i>
-                            <p>Clients</p>
-                        </a>
-                    </li>
-                    <li class="nav-item">
-                        <a href="<?= route('projects.index') ?>"
-                           class="nav-link <?= route_is('projects.*') ? 'active' : '' ?>">
-                            <i class="nav-icon bi bi-kanban"></i>
-                            <p>Projects</p>
-                        </a>
-                    </li>
-
-                    <li class="nav-header">FINANCE</li>
-                    <li class="nav-item">
-                        <a href="<?= route('documents.index') ?>"
-                           class="nav-link <?= route_is('documents.*') ? 'active' : '' ?>">
-                            <i class="nav-icon bi bi-file-earmark-text"></i>
-                            <p>Documents</p>
-                        </a>
-                    </li>
-                    <li class="nav-item">
-                        <a href="<?= route('payments.index') ?>"
-                           class="nav-link <?= route_is('payments.*') ? 'active' : '' ?>">
-                            <i class="nav-icon bi bi-cash-coin"></i>
-                            <p>Payments</p>
-                        </a>
-                    </li>
-
-                    <?php if ($user->isOwner()): ?>
-                        <li class="nav-header">SETTINGS</li>
-                        <li class="nav-item">
-                            <a href="<?= route('templates.index') ?>"
-                               class="nav-link <?= route_is('templates.*') ? 'active' : '' ?>">
-                                <i class="nav-icon bi bi-layout-text-window-reverse"></i>
-                                <p>Templates</p>
-                            </a>
-                        </li>
-                        <li class="nav-item">
-                            <a href="<?= route('settings.index') ?>"
-                               class="nav-link <?= route_is('settings.*') ? 'active' : '' ?>">
-                                <i class="nav-icon bi bi-gear"></i>
-                                <p>Organisation</p>
-                            </a>
-                        </li>
-                    <?php endif ?>
-
-                    <?php if ($user->isSuperAdmin()): ?>
-                        <li class="nav-header">SUPER ADMIN</li>
-                        <li class="nav-item">
-                            <a href="<?= route('admin.dashboard') ?>"
-                               class="nav-link <?= route_is('admin.*') ? 'active' : '' ?>">
-                                <i class="nav-icon bi bi-shield-lock"></i>
-                                <p>Admin Panel</p>
-                            </a>
-                        </li>
-                    <?php endif ?>
-
+                    <?php foreach ($menu as $heading => $links): ?>
+                        <li class="nav-header"><?= esc($heading) ?></li>
+                        <?php foreach ($links as [$name, $active, $icon, $text]): ?>
+                            <li class="nav-item">
+                                <a href="<?= route($name) ?>" class="nav-link <?= route_is($active) ? 'active' : '' ?>">
+                                    <?= icon($icon, 'nav-icon') ?>
+                                    <p><?= esc($text) ?></p>
+                                </a>
+                            </li>
+                        <?php endforeach ?>
+                    <?php endforeach ?>
                 </ul>
             </nav>
         </div>
@@ -272,7 +261,7 @@
 <?php /* ── Shared HTMX modal host ───────────────────────────────────────── */ ?>
 <?php /* Trigger with: hx-get="…" hx-target="#app-modal-content" */ ?>
 <div class="modal fade" id="app-modal" tabindex="-1" aria-hidden="true">
-    <div class="modal-dialog modal-dialog-centered modal-lg" id="app-modal-dialog">
+    <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable modal-lg modal-fullscreen-sm-down" id="app-modal-dialog">
         <div class="modal-content" id="app-modal-content"></div>
     </div>
 </div>

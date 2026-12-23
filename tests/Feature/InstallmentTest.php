@@ -5,7 +5,7 @@ namespace Tests\Feature;
 use App\Entities\Installment;
 use App\Entities\Project;
 use App\Models\InstallmentModel;
-use App\Models\PaymentModel;
+use App\Models\ProjectModel;
 use Tests\Support\AppTestCase;
 
 /**
@@ -21,13 +21,13 @@ final class InstallmentTest extends AppTestCase
         $installment->syncStatus();
         $this->seeInDatabase('installments', ['id' => $installment->id, 'status' => 'overdue']);
 
-        $this->pay($installment, 20000);
+        $this->payFor($installment, 20000);
         $installment = $this->fresh(InstallmentModel::class, $installment);
         $this->assertSame(20000.0, $installment->paid);
         $this->assertSame(30000.0, $installment->balance);
         $this->assertSame('overdue', $installment->effective_status); // still past due
 
-        $this->pay($installment, 30000);
+        $this->payFor($installment, 30000);
         $installment->syncStatus();
         $this->assertSame('paid', $installment->effective_status);
         $this->assertSame(0.0, $installment->balance);
@@ -40,7 +40,7 @@ final class InstallmentTest extends AppTestCase
         $installment = $this->makeInstallment($project, ['amount' => 10000, 'due_date' => date('Y-m-d', strtotime('+7 days'))]);
         $this->assertSame('pending', $installment->effective_status);
 
-        $this->pay($installment, 4000);
+        $this->payFor($installment, 4000);
         $this->assertSame('partial', $this->fresh(InstallmentModel::class, $installment)->effective_status);
     }
 
@@ -71,12 +71,26 @@ final class InstallmentTest extends AppTestCase
         $this->seeNumRecords(0, 'installments', []);
     }
 
+    public function testAnInstallmentCanBeChanged(): void
+    {
+        $owner       = $this->makeOwner();
+        $project     = $this->makeProject($owner->getOrganisation());
+        $invoice     = $this->makeInvoice($project->client, 10000, 0, ['project_id' => $project->id]);
+        $installment = $this->makeInstallment($project, ['document_id' => $invoice->id, 'due_date' => '2026-01-15']);
+        $this->actingAs($owner);
+
+        $this->htmx('PATCH', "projects/{$project->id}/installments/{$installment->id}", ['label' => 'Last part', 'amount' => 10000, 'due_date' => '2099-02-01'])->assertSee('Last part');
+
+        // It is still the one that was invoiced.
+        $this->seeInDatabase('installments', ['id' => $installment->id, 'due_date' => '2099-02-01', 'status' => 'pending', 'document_id' => $invoice->id]);
+    }
+
     public function testRemovingAnInstallmentKeepsItsPayments(): void
     {
         $owner       = $this->makeOwner();
         $project     = $this->makeProject($owner->getOrganisation());
         $installment = $this->makeInstallment($project);
-        $this->pay($installment, 100);
+        $this->payFor($installment, 100);
         $this->actingAs($owner);
 
         $this->htmx('DELETE', "projects/{$project->id}/installments/{$installment->id}")->assertOK();
@@ -98,12 +112,8 @@ final class InstallmentTest extends AppTestCase
         ]));
     }
 
-    private function pay(Installment $installment, float $amount): void
+    private function payFor(Installment $installment, float $amount): void
     {
-        model(PaymentModel::class)->insert([
-            'organisation_id' => $installment->organisation_id, 'project_id' => $installment->project_id,
-            'installment_id'  => $installment->id, 'kind' => 'installment', 'amount' => $amount,
-            'method'          => 'cash', 'paid_on' => date('Y-m-d'),
-        ]);
+        $this->pay(model(ProjectModel::class)->find($installment->project_id), $amount, ['installment_id' => $installment->id]);
     }
 }

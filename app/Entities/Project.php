@@ -2,10 +2,11 @@
 
 namespace App\Entities;
 
+use App\Libraries\Money;
 use App\Models\ClientModel;
-use App\Models\CostModel;
 use App\Models\DeliverableModel;
 use App\Models\DocumentModel;
+use App\Models\ExpenseModel;
 use App\Models\InstallmentModel;
 use App\Models\OrganisationModel;
 use App\Models\PaymentModel;
@@ -46,12 +47,15 @@ class Project extends BaseEntity
     }
 
     /**
-     * @return list<Cost>
+     * What was spent on this project.
+     *
+     * @return list<Expense>
      */
-    public function getCosts(): array
+    public function getExpenses(): array
     {
-        return $this->relation('costs', fn () => model(CostModel::class)
-            ->where('project_id', $this->id)->orderBy('incurred_on', 'DESC')->orderBy('id', 'DESC')->findAll());
+        return $this->relation('expenses', fn () => model(ExpenseModel::class)
+            ->where('project_id', $this->id)->where('voided_at', null)
+            ->orderBy('incurred_on', 'DESC')->orderBy('id', 'DESC')->findAll());
     }
 
     /**
@@ -64,12 +68,25 @@ class Project extends BaseEntity
     }
 
     /**
+     * The project's invoices that count, drafts included.
+     *
+     * @return list<Document>
+     */
+    public function getInvoices(): array
+    {
+        return array_values(array_filter($this->getDocuments(), static fn (Document $d): bool => $d->type === 'invoice' && $d->voided_at === null));
+    }
+
+    /**
+     * Money received for this project and given back, the latest first.
+     *
      * @return list<Payment>
      */
     public function getPayments(): array
     {
         return $this->relation('payments', fn () => model(PaymentModel::class)
-            ->where('project_id', $this->id)->orderBy('created_at', 'DESC')->orderBy('id', 'DESC')->findAll());
+            ->where('project_id', $this->id)->where('voided_at', null)
+            ->orderBy('paid_on', 'DESC')->orderBy('id', 'DESC')->findAll());
     }
 
     /**
@@ -114,23 +131,57 @@ class Project extends BaseEntity
      */
     public function getTotalCosts(): float
     {
-        return self::sum($this->getCosts(), 'amount');
+        return self::sum($this->getExpenses(), 'net_cost');
     }
 
     /**
-     * Gross profit = value - costs.
+     * Gross profit = what the client is charged (before VAT) - costs.
      */
     public function getProfit(): float
     {
-        return $this->getTotalValue() - $this->getTotalCosts();
+        return round($this->getCharged() - $this->getTotalCosts(), 2);
     }
 
     /**
-     * Total amount paid against this project.
+     * What the client has paid for this project, less what was given back.
      */
     public function getTotalPaid(): float
     {
-        return self::sum($this->getPayments(), 'amount');
+        return round(self::sum($this->getPayments(), 'signed_value'), 2);
+    }
+
+    /**
+     * What was paid when this payment was recorded, that one included.
+     */
+    public function paidUntil(int $paymentId): float
+    {
+        return round(self::sum(array_filter(
+            $this->getPayments(),
+            static fn (Payment $p): bool => $p->id <= $paymentId,
+        ), 'signed_value'), 2);
+    }
+
+    /**
+     * The value before VAT, split by VAT rate. When an agreed value replaces
+     * the deliverables' total, it is split the way the deliverables are.
+     *
+     * @return array<string, float> rate => amount
+     */
+    public function getNetByRate(): array
+    {
+        $org = $this->getOrganisation();
+        $net = [];
+
+        foreach ($this->getDeliverables() as $deliverable) {
+            $rate       = (string) $org->effectiveTaxRate($deliverable->tax_rate);
+            $net[$rate] = ($net[$rate] ?? 0.0) + $deliverable->total_price;
+        }
+
+        if ($this->value === null) {
+            return array_map(static fn (float $part): float => round($part, 2), $net);
+        }
+
+        return Money::split($this->value, $net) ?: [(string) $org->effectiveTaxRate() => $this->value];
     }
 
     /**
@@ -140,24 +191,17 @@ class Project extends BaseEntity
      */
     public function getTaxTotal(): float
     {
-        $org = $this->getOrganisation();
+        $tax = 0.0;
 
-        if ($org === null || ! $org->vat_registered) {
-            return 0.0;
+        foreach ($this->getNetByRate() as $rate => $net) {
+            $tax += $net * (float) $rate / 100;
         }
 
-        if ($this->value !== null) {
-            return round($this->value * ($org->default_tax_rate / 100), 2);
-        }
-
-        return round(self::sum(
-            $this->getDeliverables(),
-            static fn (Deliverable $d): float => $d->total_price * ($org->effectiveTaxRate($d->tax_rate) / 100),
-        ), 2);
+        return round($tax, 2);
     }
 
     /**
-     * Total the client owes, including VAT.
+     * The project's value including VAT.
      */
     public function getGrossValue(): float
     {
@@ -165,36 +209,69 @@ class Project extends BaseEntity
     }
 
     /**
-     * Outstanding balance = gross value (incl. VAT) - paid.
+     * What has been invoiced so far, including VAT.
      */
-    public function getBalance(): float
+    public function getInvoicedTotal(): float
     {
-        return round($this->getGrossValue() - $this->getTotalPaid(), 2);
+        return round(self::sum($this->getInvoices(), 'total'), 2);
     }
 
     /**
-     * Total received as deposits.
+     * What the client is charged in all, before VAT: the project's value less
+     * the discounts on its invoices, or what was invoiced if that is more
+     * (extra work).
      */
-    public function getDepositPaid(): float
+    public function getCharged(): float
     {
-        return self::sum(
-            array_filter($this->getPayments(), static fn (Payment $p): bool => $p->kind === 'deposit'),
-            'amount',
+        return max(
+            round($this->getTotalValue() - $this->discounts('total_price'), 2),
+            round(self::sum($this->getInvoices(), 'subtotal'), 2),
         );
     }
 
     /**
-     * Percentage of the project value collected so far (0-100).
+     * The same including VAT: what the client pays in all.
+     */
+    public function getClientTotal(): float
+    {
+        return max(round($this->getGrossValue() - $this->discounts('total_with_tax'), 2), $this->getInvoicedTotal());
+    }
+
+    /**
+     * What is not on an invoice yet, before VAT.
+     */
+    public function getLeftToInvoice(): float
+    {
+        return round($this->getCharged() - self::sum($this->getInvoices(), 'subtotal'), 2);
+    }
+
+    /**
+     * The discounts given on the project's invoices.
+     */
+    private function discounts(string $field): float
+    {
+        return -self::sum($this->getInvoices(), static fn (Document $d): float => self::sum(
+            array_filter($d->lines, static fn (DocumentLine $l): bool => $l->is_discount),
+            $field,
+        ));
+    }
+
+    /**
+     * What the client still has to pay, invoiced or not.
+     */
+    public function getBalance(): float
+    {
+        return round($this->getClientTotal() - $this->getTotalPaid(), 2);
+    }
+
+    /**
+     * Percentage of the total collected so far (0-100).
      */
     public function getPaidPercent(): float
     {
-        $gross = $this->getGrossValue();
+        $total = $this->getClientTotal();
 
-        if ($gross <= 0) {
-            return 0.0;
-        }
-
-        return min(100.0, round(($this->getTotalPaid() / $gross) * 100, 1));
+        return $total <= 0 ? 0.0 : max(0.0, min(100.0, round($this->getTotalPaid() / $total * 100, 1)));
     }
 
     /**

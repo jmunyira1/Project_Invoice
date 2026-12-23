@@ -6,94 +6,57 @@
 <?= $this->endSection() ?>
 
 <?= $this->section('content') ?>
-<?php /* This month summary */ ?>
-<div class="row g-3 mb-4">
-    <div class="col-sm-4">
-        <div class="card mb-0">
-            <div class="card-body py-3">
-                <p class="text-muted f-13 mb-1">Received This Month</p>
-                <h5 class="mb-0 text-success">
-                    <?= esc($currency) ?> <?= number_format($totalThisMonth, 2) ?>
-                </h5>
-            </div>
-        </div>
+<div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+    <div>
+        <div class="text-muted small">Received from clients<?= $search === '' ? ', ' . esc($period->label()) : '' ?></div>
+        <div class="fs-3 fw-semibold text-success"><?= money($total) ?></div>
     </div>
+    <?= modal_link(route('payments.create'), 'Record a payment', 'btn btn-success btn-sm', 'plus-lg') ?>
 </div>
 
 <div class="card">
-    <div class="card-header d-flex align-items-center justify-content-between pb-0">
-        <h5>All Payments</h5>
-        <a href="<?= route('payments.create') ?>" class="btn btn-success btn-sm">
-            <i data-feather="plus" style="width:14px;height:14px" class="me-1"></i>
-            Record Payment
-        </a>
+    <div class="card-header d-flex flex-wrap align-items-center justify-content-between gap-2">
+        <?php if ($search === ''): ?>
+            <?= view('partials/period_picker', ['period' => $period], ['saveData' => false]) ?>
+        <?php else: ?>
+            <h6 class="mb-0">Found on all dates</h6>
+        <?php endif ?>
+        <form method="GET"><input type="search" name="q" class="form-control form-control-sm" value="<?= esc($search) ?>" placeholder="Client or M-Pesa code" aria-label="Search"></form>
     </div>
     <div class="card-body p-0">
         <?php if ($payments === []): ?>
-            <div class="text-center py-5 text-muted">
-                <i data-feather="credit-card" style="width:40px;height:40px;opacity:.3"
-                   class="d-block mx-auto mb-3"></i>
-                <p class="mb-0">No payments recorded yet.</p>
-            </div>
+            <?= view('partials/empty', ['icon' => 'cash-coin', 'text' => 'No payments found.', 'button' => modal_link(route('payments.create'), 'Record a payment', 'btn btn-success btn-sm')], ['saveData' => false]) ?>
         <?php else: ?>
             <div class="table-responsive">
-                <table class="table table-hover mb-0">
-                    <thead class="table-light">
+                <table class="table table-clean table-hover align-middle mb-0">
+                    <thead>
                     <tr>
-                        <th>Date</th>
-                        <th>Project / Client</th>
-                        <th>Document</th>
-                        <th>Method</th>
-                        <th>Reference</th>
+                        <th class="d-none d-sm-table-cell">Date</th>
+                        <th>Client</th>
+                        <th class="d-none d-md-table-cell">For</th>
+                        <th class="d-none d-md-table-cell">How</th>
                         <th class="text-end">Amount</th>
-                        <th></th>
                     </tr>
                     </thead>
                     <tbody>
-                    <?php foreach ($payments as $pay): ?>
-                        <tr>
-                            <td class="text-muted f-13">
-                                <?= esc($pay->paid_on->format('d M Y')) ?>
-                            </td>
+                    <?php foreach ($payments as $payment): ?>
+                        <tr class="<?= $payment->voided_at ? 'opacity-50 text-decoration-line-through' : '' ?>">
+                            <td class="text-muted small text-nowrap d-none d-sm-table-cell"><?= nice_date($payment->paid_on) ?></td>
                             <td>
-                                <a href="<?= route('projects.show', $pay->project) ?>"
-                                   class="fw-semibold text-dark d-block f-13">
-                                    <?= esc($pay->project->title) ?>
-                                </a>
-                                <small class="text-muted"><?= esc($pay->project->client->name) ?></small>
+                                <a href="<?= route('payments.show', $payment) ?>" class="fw-semibold"><?= esc($payment->client->name) ?></a>
+                                <span class="badge badge-soft-<?= esc($payment->kind_badge) ?>"><?= esc($payment->kind_label) ?></span>
+                                <div class="text-muted small d-md-none"><?= esc($payment->invoice_numbers ?? $payment->project->title ?? '') ?></div>
+                                <div class="text-muted small d-sm-none"><?= nice_date($payment->paid_on) ?></div>
                             </td>
-                            <td>
-                                <?php if ($pay->document): ?>
-                                    <a href="<?= route('documents.show', $pay->document) ?>"
-                                       class="text-muted f-13">
-                                        <?= esc($pay->document->number) ?>
-                                    </a>
-                                <?php else: ?>
-                                    <span class="text-muted f-13">—</span>
-                                <?php endif ?>
+                            <td class="text-muted small d-none d-md-table-cell">
+                                <?= str_replace(', ', ',<br>', esc($payment->invoice_numbers ?? '')) ?>
+                                <?php if ($payment->project): ?><div><?= esc($payment->project->title) ?></div><?php endif ?>
                             </td>
-                            <td>
-                                <span class="badge badge-light-secondary">
-                                    <?= esc($pay->method_label) ?>
-                                </span>
+                            <td class="text-muted small d-none d-md-table-cell">
+                                <?= esc($payment->account->name ?? $payment->method_label) ?>
+                                <?php if ($payment->reference): ?><div><?= esc($payment->reference) ?></div><?php endif ?>
                             </td>
-                            <td class="text-muted f-13"><?= esc($pay->reference ?? '—') ?></td>
-                            <td class="text-end fw-semibold">
-                                <?= esc($currency) ?> <?= number_format($pay->amount, 2) ?>
-                            </td>
-                            <td class="text-end">
-                                <form method="POST"
-                                      action="<?= route('payments.destroy', $pay) ?>"
-                                      class="d-inline"
-                                      onsubmit="return confirm('Delete this payment?')">
-                                    <?= csrf_field() ?> <input type="hidden" name="_method" value="DELETE">
-                                    <button type="submit"
-                                            class="btn btn-light btn-sm text-danger"
-                                            title="Delete">
-                                        <i data-feather="trash-2" style="width:13px;height:13px"></i>
-                                    </button>
-                                </form>
-                            </td>
+                            <td class="text-end text-nowrap fw-semibold <?= $payment->isRefund() ? 'text-danger' : '' ?>"><?= number_format($payment->isRefund() ? -$payment->amount : $payment->amount, 2) ?></td>
                         </tr>
                     <?php endforeach ?>
                     </tbody>

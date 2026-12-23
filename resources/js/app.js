@@ -18,8 +18,12 @@ window.htmx = htmx;
 
 /* ── Alpine (small toggles) ─────────────────────────────────────────────── */
 import Alpine from 'alpinejs';
+import documentEditor from './document-editor';
 window.Alpine = Alpine;
+Alpine.data('documentEditor', documentEditor);
 Alpine.start();
+
+import sharePdf from './share-pdf';
 
 /* ──────────────────────────────────────────────────────────────────────────
    HTMX ⇄ CodeIgniter wiring
@@ -61,38 +65,11 @@ document.addEventListener('htmx:afterRequest', () => {
     }, 300);
 });
 
-// ── Feather → Bootstrap Icons shim ──────────────────────────────────────────
-// Legacy views use <i data-feather="name">. Convert them to <i class="bi ...">
-// so we don't depend on the old feather library. Runs on load + after swaps.
-const FEATHER_TO_BI = {
-    'grid': 'grid-3x3-gap', 'arrow-left': 'arrow-left', 'arrow-right': 'arrow-right',
-    'plus': 'plus-lg', 'credit-card': 'credit-card', 'trash-2': 'trash', 'trash': 'trash',
-    'briefcase': 'briefcase', 'eye': 'eye', 'edit-2': 'pencil', 'edit': 'pencil',
-    'users': 'people', 'user': 'person', 'user-x': 'person-x', 'lock': 'lock',
-    'image': 'image', 'external-link': 'box-arrow-up-right', 'check': 'check-lg',
-    'check-circle': 'check-circle', 'send': 'send', 'download': 'download',
-    'upload': 'upload', 'mail': 'envelope', 'phone': 'telephone', 'map-pin': 'geo-alt',
-    'file-text': 'file-earmark-text', 'file': 'file-earmark', 'trending-up': 'graph-up-arrow',
-    'clock': 'clock', 'calendar': 'calendar3', 'settings': 'gear', 'log-out': 'box-arrow-right',
-    'x': 'x-lg', 'alert-circle': 'exclamation-circle', 'alert-triangle': 'exclamation-triangle',
-    'chevrons-up': 'chevron-up',
-};
 
-function applyFeatherShim(root = document) {
-    root.querySelectorAll('[data-feather]').forEach((el) => {
-        const name = el.getAttribute('data-feather');
-        const bi = FEATHER_TO_BI[name] || 'square';
-        el.classList.add('bi', 'bi-' + bi);
-        // Map any explicit pixel width onto font-size so the glyph scales.
-        const w = el.style.width;
-        if (w) el.style.fontSize = w;
-        el.style.width = '';
-        el.style.height = '';
-        el.removeAttribute('data-feather');
-    });
-}
-document.addEventListener('DOMContentLoaded', () => applyFeatherShim());
-document.addEventListener('htmx:afterSwap', (e) => applyFeatherShim(e.target));
+// Scrolling with the mouse over an amount must not change the amount.
+document.addEventListener('wheel', (event) => {
+    if (event.target.type === 'number' && event.target === document.activeElement) event.target.blur();
+}, { passive: true });
 
 // Re-init Bootstrap tooltips after every swap (and on load).
 function initTooltips(root = document) {
@@ -106,17 +83,22 @@ document.addEventListener('htmx:afterSwap', (e) => initTooltips(e.target));
 // Show a dismissible message at the top of the page. The message is inserted as
 // text, never as HTML: it can contain what users typed.
 function flash(level, message) {
-    const holder = document.getElementById('flash-holder');
+    // With a pop-up open, the top of the page is behind it.
+    const holder = document.querySelector('#app-modal.show .modal-body') || document.getElementById('flash-holder');
     if (!holder || !message) return;
     const el = document.createElement('div');
     el.className = `alert alert-${level} alert-dismissible fade show shadow-sm`;
     el.setAttribute('role', 'alert');
     el.textContent = message;
     el.insertAdjacentHTML('beforeend', '<button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>');
-    holder.appendChild(el);
+    holder.prepend(el);
+    el.scrollIntoView({ block: 'nearest' });
     // Mistakes stay until they are closed.
     if (level === 'success') setTimeout(() => bootstrap.Alert.getOrCreateInstance(el).close(), 4000);
 }
+
+// The Send menu of a document.
+sharePdf(flash);
 
 // Requested by the server via HX-Trigger.
 document.addEventListener('flash', (event) => {

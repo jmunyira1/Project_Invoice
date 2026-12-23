@@ -12,7 +12,7 @@
     <li class="nav-item">
         <a class="nav-link <?= $tab === 'organisation' ? 'active' : '' ?>"
            href="?tab=organisation">
-            <i data-feather="briefcase" style="width:14px;height:14px" class="me-1"></i>
+            <i class="bi bi-briefcase me-1"></i>
             Organisation
         </a>
     </li>
@@ -20,21 +20,21 @@
     <li class="nav-item">
         <a class="nav-link <?= $tab === 'team' ? 'active' : '' ?>"
            href="?tab=team">
-            <i data-feather="users" style="width:14px;height:14px" class="me-1"></i>
+            <i class="bi bi-people me-1"></i>
             Team
         </a>
     </li>
     <li class="nav-item">
         <a class="nav-link <?= $tab === 'account' ? 'active' : '' ?>"
            href="?tab=account">
-            <i data-feather="user" style="width:14px;height:14px" class="me-1"></i>
+            <i class="bi bi-person me-1"></i>
             My Account
         </a>
     </li>
     <li class="nav-item">
         <a class="nav-link <?= $tab === 'password' ? 'active' : '' ?>"
            href="?tab=password">
-            <i data-feather="lock" style="width:14px;height:14px" class="me-1"></i>
+            <i class="bi bi-lock me-1"></i>
             Password
         </a>
     </li>
@@ -61,10 +61,10 @@
                             <div
                                 class="rounded bg-light d-flex align-items-center justify-content-center mx-auto mb-2"
                                 style="width:100px;height:100px;">
-                                <i data-feather="image" style="width:36px;height:36px" class="text-muted"></i>
+                                <i class="bi bi-image text-muted" style="font-size:36px"></i>
                             </div>
                         <?php endif ?>
-                        <p class="text-muted f-13">
+                        <p class="text-muted small">
                             <?= $org->logo_path ? 'Current logo' : 'No logo uploaded' ?>
                         </p>
                     </div>
@@ -168,6 +168,20 @@
                                 <?= error_feedback('address') ?>
                             </div>
 
+                            <?php /* ── Quotes and invoices ───────────────────── */ ?>
+                            <div class="col-12">
+                                <hr class="my-1">
+                                <h6 class="mb-0"><i class="bi bi-file-earmark-text me-2"></i>Quotes &amp; Invoices</h6>
+                                <small class="text-muted">For new ones. You can still change each one before you send it.</small>
+                            </div>
+                            <?= field('number', 'invoice_due_days', 'Days a client has to pay', $org->invoice_due_days, ['required' => true, 'attributes' => 'min="0" max="365"', 'hint' => '0 means: due on the day of the invoice.']) ?>
+                            <?= field('number', 'quote_valid_days', 'Days a quote is valid', $org->quote_valid_days, ['required' => true, 'attributes' => 'min="0" max="365"']) ?>
+                            <?= field('textarea', 'invoice_notes', 'Text on every invoice', $org->invoice_notes, ['col' => 'col-12', 'rows' => 2, 'placeholder' => 'For example your terms, or a thank-you.']) ?>
+                            <div class="col-12">
+                                <small class="text-muted">How clients can pay you (paybill, till or bank account) is filled in for each account:
+                                    <a href="<?= route('accounts.index') ?>">Accounts</a>, then Edit.</small>
+                            </div>
+
                             <?php /* ── Tax / VAT ─────────────────────────────── */ ?>
                             <div class="col-12">
                                 <hr class="my-1">
@@ -213,15 +227,14 @@
                                            id="etims_enabled" name="etims_enabled" value="1"
                                            <?= field_value('etims_enabled', $org->etims_enabled) ? 'checked' : '' ?>>
                                     <label class="form-check-label" for="etims_enabled">
-                                        Invoices are KRA eTIMS validated — label them “Tax Invoice”
+                                        We use KRA eTIMS — remind us to add the eTIMS number to each invoice
                                     </label>
                                 </div>
                                 <div class="alert alert-warning py-2 px-3 mt-2 mb-0 small">
                                     <i class="bi bi-exclamation-triangle me-1"></i>
-                                    Leave this <strong>off</strong> until your invoices actually go through KRA eTIMS.
-                                    Without eTIMS control-unit details (CU invoice no. &amp; QR), a self-printed
-                                    “Tax Invoice” isn’t valid for your client to claim input VAT. VAT is still
-                                    calculated and shown either way — this only controls the document title.
+                                    Leave this <strong>off</strong> until you are registered for eTIMS and make your invoices there too.
+                                    This app does not send anything to KRA: you add the number that eTIMS gives you to the invoice here.
+                                    When this is on, invoices with VAT are titled “Tax Invoice”.
                                 </div>
                             </div>
 
@@ -301,7 +314,7 @@
                                             </form>
                                         <?php else: ?>
                                             <span
-                                                class="badge badge-light-<?= $member->role === 'owner' ? 'primary' : 'secondary' ?> text-capitalize">
+                                                class="badge badge-soft-<?= $member->role === 'owner' ? 'primary' : 'secondary' ?> text-capitalize">
                                             <?= esc($member->role) ?>
                                         </span>
                                             <?php if ($member->id === $user->id): ?>
@@ -309,7 +322,7 @@
                                             <?php endif ?>
                                         <?php endif ?>
                                     </td>
-                                    <td class="text-muted f-13">
+                                    <td class="text-muted small">
                                         <?= esc($member->created_at->format('d M Y')) ?>
                                     </td>
                                     <?php if ($user->isOwner()): ?>
@@ -320,7 +333,7 @@
                                                       onsubmit="return confirm('Remove <?= esc(addslashes($member->name)) ?> from the team?')">
                                                     <?= csrf_field() ?> <input type="hidden" name="_method" value="DELETE">
                                                     <button type="submit" class="btn btn-light btn-sm text-danger">
-                                                        <i data-feather="user-x" style="width:13px;height:13px"></i>
+                                                        <i class="bi bi-person-x"></i>
                                                     </button>
                                                 </form>
                                             <?php endif ?>

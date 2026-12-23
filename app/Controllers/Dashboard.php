@@ -3,70 +3,79 @@
 namespace App\Controllers;
 
 use App\Entities\BaseEntity;
+use App\Entities\Document;
+use App\Entities\Expense;
+use App\Entities\Organisation;
+use App\Libraries\DailyWork;
+use App\Libraries\Figures;
+use App\Libraries\Ledger;
+use App\Libraries\Period;
+use App\Libraries\ToDo;
 use App\Models\ClientModel;
+use App\Models\DocumentModel;
+use App\Models\ExpenseModel;
+use App\Models\PaymentModel;
 use App\Models\ProjectModel;
 use CodeIgniter\I18n\Time;
 
+/**
+ * How the business stands today. Balances and profit are for owners only.
+ */
 class Dashboard extends BaseController
 {
+    private const MONTHS = 6;
+
     public function index(): string
     {
-        $org      = $this->org();
-        $db       = db_connect();
-        $month    = Time::now()->format('Y-m-01');
-        $projects = model(ProjectModel::class);
+        $org   = $this->org();
+        $owner = $this->user()->isOwner();
+        DailyWork::run($org);
 
-        $revenue = $db->query(
-            'SELECT COALESCE(SUM(amount), 0) AS total,
-                    COALESCE(SUM(CASE WHEN paid_on >= ? AND paid_on < ? + INTERVAL 1 MONTH THEN amount ELSE 0 END), 0) AS this_month
-             FROM payments WHERE organisation_id = ?',
-            [$month, $month, $org->id],
-        )->getRow();
+        $invoices = model(DocumentModel::class)->unpaid($org->id)->findAll();
+        $listed   = array_slice($invoices, 0, 6);
+        BaseEntity::preload($listed, 'client', ClientModel::class, 'client_id');
 
-        $recentProjects = $projects->where('organisation_id', $org->id)
-            ->orderBy('created_at', 'DESC')->orderBy('id', 'DESC')->findAll(6);
-        BaseEntity::preload($recentProjects, 'client', ClientModel::class, 'client_id');
+        $bills    = model(ExpenseModel::class)->unpaid($org->id)->findAll();
+        $payments = model(PaymentModel::class)->withInvoiceNumbers()->where('payments.organisation_id', $org->id)->where('payments.voided_at', null)
+            ->orderBy('payments.paid_on', 'DESC')->orderBy('payments.id', 'DESC')->findAll(5);
+        BaseEntity::preload($payments, 'client', ClientModel::class, 'client_id');
 
-        $recentPayments = $db->query(
-            'SELECT p.*, pr.title AS project_title, c.name AS client_name
-             FROM payments p
-             JOIN projects pr ON pr.id = p.project_id
-             JOIN clients c ON c.id = pr.client_id
-             WHERE p.organisation_id = ?
-             ORDER BY p.paid_on DESC, p.id DESC LIMIT 5',
-            [$org->id],
-        )->getResult();
-
-        // Sent invoices that are not fully paid. Their balances are the
-        // "Outstanding" figure, and the first few are listed.
-        $unpaid = $db->query(
-            "SELECT d.id, d.number, d.issue_date, d.due_date, c.name AS client_name, pr.title AS project_title,
-                    dl.total, COALESCE(p.paid, 0) AS paid, dl.total - COALESCE(p.paid, 0) AS balance
-             FROM documents d
-             JOIN projects pr ON pr.id = d.project_id
-             JOIN clients c ON c.id = pr.client_id
-             JOIN (SELECT document_id, SUM(total_price + ROUND(total_price * tax_rate / 100, 2)) AS total
-                   FROM document_lines GROUP BY document_id) dl ON dl.document_id = d.id
-             LEFT JOIN (SELECT document_id, SUM(amount) AS paid
-                        FROM payments WHERE document_id IS NOT NULL GROUP BY document_id) p ON p.document_id = d.id
-             WHERE d.organisation_id = ? AND d.type = 'invoice' AND d.sent_at IS NOT NULL
-               AND dl.total - COALESCE(p.paid, 0) > 0
-             ORDER BY d.due_date IS NULL, d.due_date, d.id",
-            [$org->id],
-        )->getResult();
-
-        $statusCounts = $projects->statusCounts($org->id);
+        $projects = model(ProjectModel::class)->where('organisation_id', $org->id)->where('status', 'active')
+            ->orderBy('due_date IS NULL, due_date, id', '', false)->findAll(6);
+        BaseEntity::preload($projects, 'client', ClientModel::class, 'client_id');
 
         return view('dashboard/index', [
-            'currency'            => $org->currency,
-            'totalRevenue'        => (float) $revenue->total,
-            'monthRevenue'        => (float) $revenue->this_month,
-            'outstanding'         => array_sum(array_column($unpaid, 'balance')),
-            'activeProjects'      => ($statusCounts['active'] ?? 0) + ($statusCounts['quoted'] ?? 0),
-            'projectStatusCounts' => $statusCounts,
-            'recentProjects'      => $recentProjects,
-            'recentPayments'      => $recentPayments,
-            'unpaidInvoices'      => array_slice($unpaid, 0, 8),
-        ]);
+            'owner'         => $owner,
+            'todo'          => ToDo::items($org, $owner),
+            'invoices'      => $listed,
+            'invoicesCount' => count($invoices),
+            'owedToYou'     => array_sum(array_map(static fn (Document $d): float => $d->owed, $invoices)),
+            'overdue'       => array_sum(array_map(static fn (Document $d): float => is_past($d->due_date) ? $d->owed : 0.0, $invoices)),
+            'youOwe'        => array_sum(array_map(static fn (Expense $e): float => $e->owed, $bills)),
+            'late'          => array_sum(array_map(static fn (Expense $e): float => is_past($e->due_on) ? $e->owed : 0.0, $bills)),
+            'payments'      => $payments,
+            'projects'      => $projects,
+        ] + ($owner ? $this->forOwner($org) : []));
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function forOwner(Organisation $org): array
+    {
+        $figures = new Figures($org);
+        $month   = Period::named('this_month');
+        $before  = $month->previous();
+        $start   = Time::today()->setDay(1)->subMonths(self::MONTHS - 1)->toDateString();
+        $result  = $figures->result($month->from, $month->to);
+
+        return [
+            'accounts'     => (new Ledger($org->id))->accounts(),
+            'income'       => array_sum($result['income']),
+            'profit'       => Figures::profitOf($result),
+            'profitBefore' => $figures->profit($before->from, $before->to),
+            'before'       => $before->label(),
+            'months'       => $figures->byMonth(new Period($start, $month->to)),
+        ];
     }
 }

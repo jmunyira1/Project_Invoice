@@ -55,12 +55,42 @@ final class ModalCrudTest extends AppTestCase
         $client = $this->makeClient($owner->getOrganisation(), ['phone' => '0700']);
         $this->actingAs($owner);
 
-        $this->htmx('GET', "clients/{$client->id}/edit")->assertSee('Edit Client');
+        $this->htmx('GET', "clients/{$client->id}/edit")->assertSee('Edit Acme');
         $this->htmx('PATCH', "clients/{$client->id}", ['name' => 'New name'])->assertStatus(204);
 
         $client = $this->fresh(ClientModel::class, $client);
         $this->assertSame('New name', $client->name);
         $this->assertSame('0700', $client->phone, 'A field that was not submitted is left as it is.');
+    }
+
+    /**
+     * A form can be sent before HTMX has taken it over, on a slow phone for
+     * example. Without a token of its own it would then be refused.
+     */
+    public function testEveryPopUpFormHasItsOwnToken(): void
+    {
+        $owner = $this->makeOwner();
+        $this->makeClient($owner->getOrganisation());
+        $this->actingAs($owner);
+
+        foreach (['clients', 'projects', 'payments', 'expenses', 'suppliers', 'accounts', 'moves', 'items', 'subscriptions'] as $page) {
+            $form = $this->htmx('GET', "{$page}/create")->response()->getBody();
+            $this->assertStringContainsString('name="' . csrf_token() . '"', $form, $page);
+        }
+    }
+
+    public function testAProjectStartsWithTheClientItWasOpenedFrom(): void
+    {
+        $owner = $this->makeOwner();
+        $this->makeClient($owner->getOrganisation(), ['name' => 'Beta']);
+        $client = $this->makeClient($owner->getOrganisation(), ['name' => 'Acme & Sons']);
+        $this->actingAs($owner);
+
+        $form = $this->htmx('GET', "projects/create?client_id={$client->id}")->response()->getBody();
+        $this->assertStringContainsString("<option value=\"{$client->id}\" selected>Acme &amp; Sons</option>", $form);
+
+        $this->htmx('POST', 'projects', ['client_id' => $client->id, 'title' => 'Shop', 'status' => 'active', 'value' => '1500.50', 'due_date' => '2026-12-31'])->assertStatus(204);
+        $this->seeInDatabase('projects', ['client_id' => $client->id, 'title' => 'Shop', 'status' => 'active', 'value' => 1500.5, 'due_date' => '2026-12-31']);
     }
 
     public function testFormsAlsoWorkWithoutHtmx(): void

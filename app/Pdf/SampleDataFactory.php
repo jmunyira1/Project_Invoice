@@ -60,9 +60,10 @@ class SampleDataFactory
         ]);
 
         return $document
+            ->setRelation('client', $client)
             ->setRelation('project', $project)
             ->setRelation('template', $template)
-            ->setRelation('payments', [])
+            ->setRelation('allocations', [])
             ->setRelation('lines', [
                 self::line('Brand Identity Design', 'Logo, colour palette and brand guidelines', 1, 45000),
                 self::line('Website Design', 'UI/UX design for 5 pages', 1, 60000),

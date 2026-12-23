@@ -57,20 +57,44 @@
                          style="width: <?= esc($inst->progress * 100) ?>%"></div>
                 </div>
                 <div class="d-flex justify-content-end gap-1 mt-2">
-                    <?php if ($inst->balance > 0): ?>
-                        <button type="button" class="btn btn-outline-success btn-sm py-0"
-                                onclick="prefillPayment({installment_id: <?= esc($inst->id) ?>, amount: <?= esc($inst->balance) ?>, kind: 'installment'})">
-                            <i class="bi bi-cash me-1"></i>Record payment
-                        </button>
+                    <?php if ($inst->document): ?>
+                        <a href="<?= route('documents.show', $inst->document) ?>" class="btn btn-light btn-sm py-0"><?= esc($inst->document->number) ?></a>
+                    <?php elseif ($inst->balance > 0): ?>
+                        <a href="<?= route('documents.create', ['type' => 'invoice', 'project_id' => $project->id, 'part' => 'installment', 'installment_id' => $inst->id]) ?>"
+                           class="btn btn-outline-primary btn-sm py-0"><i class="bi bi-file-earmark-plus me-1"></i>Invoice</a>
                     <?php endif ?>
+                    <?php if ($inst->balance > 0): ?>
+                        <?= modal_link(route('payments.create', ['installment_id' => $inst->id]), 'Record payment', 'btn btn-outline-success btn-sm py-0', 'cash') ?>
+                    <?php endif ?>
+                    <button class="btn btn-light btn-sm py-0" data-bs-toggle="collapse" data-bs-target="#editI<?= esc($inst->id) ?>" title="Edit">
+                        <i class="bi bi-pencil"></i>
+                    </button>
                     <form method="POST" action="<?= route('projects.installments.destroy', [$project, $inst]) ?>"
                           hx-delete="<?= route('projects.installments.destroy', [$project, $inst]) ?>"
                           hx-target="#project-body" hx-swap="outerHTML"
                           hx-confirm="Remove this installment? Payments are kept.">
                         <?= csrf_field() ?> <input type="hidden" name="_method" value="DELETE">
-                        <button type="submit" class="btn btn-light btn-sm py-0 text-danger"><i class="bi bi-trash"></i></button>
+                        <button type="submit" class="btn btn-light btn-sm py-0 text-danger" title="Delete"><i class="bi bi-trash"></i></button>
                     </form>
                 </div>
+                <form class="collapse" id="editI<?= esc($inst->id) ?>" method="POST" action="<?= route('projects.installments.update', [$project, $inst]) ?>"
+                      hx-patch="<?= route('projects.installments.update', [$project, $inst]) ?>"
+                      hx-target="#project-body" hx-swap="outerHTML">
+                    <?= csrf_field() ?> <input type="hidden" name="_method" value="PATCH">
+                    <div class="row g-2 pt-2">
+                        <div class="col-12">
+                            <input type="text" name="label" class="form-control form-control-sm" value="<?= esc($inst->label) ?>" aria-label="Label" required>
+                        </div>
+                        <div class="col-6">
+                            <input type="number" name="amount" class="form-control form-control-sm" value="<?= esc($inst->amount) ?>" min="0.01" step="0.01" aria-label="Amount" required
+                                <?= $inst->document ? 'readonly title="It is invoiced already"' : '' ?>>
+                        </div>
+                        <div class="col-6">
+                            <input type="date" name="due_date" class="form-control form-control-sm" value="<?= esc($inst->due_date?->format('Y-m-d')) ?>" aria-label="Due date">
+                        </div>
+                        <div class="col-12"><button type="submit" class="btn btn-success btn-sm w-100">Save</button></div>
+                    </div>
+                </form>
             </div>
         <?php endforeach; else: ?>
             <p class="text-muted text-center py-3 mb-0 small">No installment plan yet.</p>

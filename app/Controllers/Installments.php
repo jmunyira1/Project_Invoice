@@ -14,7 +14,7 @@ class Installments extends BaseController
     private const RULES = [
         'label'       => 'required|max_length[255]',
         'amount'      => 'required|numeric|greater_than_equal_to[0.01]|less_than[10000000000000]',
-        'due_date'    => ['label' => 'Due date', 'rules' => 'permit_empty|valid_date[Y-m-d]'],
+        'due_date'    => ['label' => 'Due date', 'rules' => 'permit_empty|sensible_date'],
         'document_id' => ['label' => 'Invoice', 'rules' => 'permit_empty|integer|is_not_unique[documents.id]'],
     ];
 

@@ -3,9 +3,11 @@
 namespace App\Controllers;
 
 use App\Entities\BaseEntity;
-use App\Entities\Client;
 use App\Entities\Project;
 use App\Models\ClientModel;
+use App\Models\DocumentModel;
+use App\Models\ExpenseModel;
+use App\Models\PaymentModel;
 use App\Models\ProjectModel;
 use CodeIgniter\HTTP\ResponseInterface;
 
@@ -13,13 +15,27 @@ class Projects extends BaseController
 {
     public function index(): string
     {
+        $search   = trim((string) $this->request->getGet('q'));
+        $status   = (string) $this->request->getGet('status');
         $projects = model(ProjectModel::class);
-        $page     = $projects->withDeliverablesCount()
-            ->where('organisation_id', $this->org()->id)
-            ->orderBy('created_at', 'DESC')->orderBy('id', 'DESC')->paginate(20);
+        $projects->withDeliverablesCount()->where('projects.organisation_id', $this->org()->id);
+
+        if (in_array($status, Project::STATUSES, true)) {
+            $projects->where('projects.status', $status);
+        }
+        if ($search !== '') {
+            $org = $this->org()->id;
+            $projects->groupStart()->like('projects.title', $search)
+                ->orWhereIn('projects.client_id', static fn ($b) => $b->select('id')->from('clients')->where('organisation_id', $org)->like('name', $search))
+                ->groupEnd();
+        }
+
+        $page = $projects->orderBy('projects.created_at', 'DESC')->orderBy('projects.id', 'DESC')->paginate(20);
         BaseEntity::preload($page, 'client', ClientModel::class, 'client_id');
 
         return view('projects/index', [
+            'search'       => $search,
+            'status'       => $status,
             'projects'     => $page,
             'pager'        => $projects->pager,
             'statusCounts' => $projects->statusCounts($this->org()->id),
@@ -28,11 +44,7 @@ class Projects extends BaseController
 
     public function create(): string
     {
-        return view(is_htmx() ? 'projects/partials/form_modal' : 'projects/create', [
-            'project'          => null,
-            'clients'          => $this->clients(),
-            'selectedClientId' => $this->request->getGet('client_id'),
-        ]);
+        return $this->projectForm();
     }
 
     public function store(): ResponseInterface|string
@@ -40,11 +52,7 @@ class Projects extends BaseController
         $data = $this->validated($this->rules());
 
         if ($data === null) {
-            return $this->invalidForm('projects/partials/form_modal', [
-                'project'          => null,
-                'clients'          => $this->clients(),
-                'selectedClientId' => null,
-            ]);
+            return $this->again(fn () => $this->projectForm());
         }
 
         $this->findOwned(ClientModel::class, (int) $data['client_id']);
@@ -65,11 +73,7 @@ class Projects extends BaseController
 
     public function edit(int $id): string
     {
-        return view(is_htmx() ? 'projects/partials/form_modal' : 'projects/edit', [
-            'project'          => $this->findProject($id),
-            'clients'          => $this->clients(),
-            'selectedClientId' => null,
-        ]);
+        return $this->projectForm($this->findProject($id));
     }
 
     public function update(int $id): ResponseInterface|string
@@ -78,11 +82,7 @@ class Projects extends BaseController
         $data    = $this->validated($this->rules(statusRequired: true));
 
         if ($data === null) {
-            return $this->invalidForm('projects/partials/form_modal', [
-                'project'          => $project,
-                'clients'          => $this->clients(),
-                'selectedClientId' => null,
-            ]);
+            return $this->again(fn () => $this->projectForm($project));
         }
 
         $this->findOwned(ClientModel::class, (int) $data['client_id']);
@@ -95,6 +95,12 @@ class Projects extends BaseController
     public function destroy(int $id): ResponseInterface
     {
         $project = $this->findProject($id);
+        $sent    = model(DocumentModel::class)->where('project_id', $project->id)->where('sent_at IS NOT NULL')->countAllResults();
+        $has     = static fn (string $model): bool => model($model)->where('project_id', $project->id)->countAllResults() > 0;
+
+        if ($sent > 0 || $has(PaymentModel::class) || $has(ExpenseModel::class)) {
+            return $this->goBack('This project has sent documents, payments or expenses, which must stay in your records. Cancel the project instead.', 'error');
+        }
 
         // The database deletes the project's records; its uploads are on disk.
         foreach ($project->files as $file) {
@@ -134,18 +140,26 @@ class Projects extends BaseController
         return [
             'client_id'   => ['label' => 'Client', 'rules' => 'required|integer|is_not_unique[clients.id]'],
             'title'       => 'required|max_length[255]',
-            'description' => 'permit_empty',
-            'value'       => 'permit_empty|numeric|greater_than_equal_to[0]|less_than[10000000000000]',
+            'description' => 'permit_empty|max_length[10000]',
+            'value'       => ['label' => 'Agreed price', 'rules' => 'permit_empty|' . self::MONEY_OR_ZERO],
             'status'      => ($statusRequired ? 'required' : 'permit_empty') . '|in_list[' . implode(',', Project::STATUSES) . ']',
-            'due_date'    => ['label' => 'Due date', 'rules' => 'permit_empty|valid_date[Y-m-d]'],
+            'due_date'    => ['label' => 'Due date', 'rules' => 'permit_empty|sensible_date'],
         ];
     }
 
-    /**
-     * @return list<Client>
-     */
-    private function clients(): array
+    private function projectForm(?Project $project = null): string
     {
-        return model(ClientModel::class)->where('organisation_id', $this->org()->id)->orderBy('name')->findAll();
+        $clients = model(ClientModel::class)->where('organisation_id', $this->org()->id)->orderBy('name')->findAll();
+
+        return $this->form('projects/_form', [
+            'title'  => $project === null ? 'New Project' : "Edit {$project->title}",
+            'action' => $project === null ? route('projects.store') : route('projects.update', $project),
+            'method' => $project === null ? 'POST' : 'PATCH',
+            'icon'   => 'kanban',
+        ], [
+            'project'  => $project,
+            'clientId' => $project->client_id ?? $this->request->getGet('client_id'),
+            'clients'  => array_combine(array_column($clients, 'id'), array_column($clients, 'name')),
+        ]);
     }
 }

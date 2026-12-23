@@ -39,7 +39,7 @@ class Database extends Config
         'swapPre'      => '',
         'encrypt'      => false,
         'compress'     => false,
-        'strictOn'     => false,
+        'strictOn'     => true, // refuse a value that does not fit, instead of cutting it off
         'failover'     => [],
         'port'         => 3306,
         'numberNative' => false,

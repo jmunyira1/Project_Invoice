@@ -55,6 +55,9 @@ class Settings extends BaseController
             'vat_registered'   => 'boolish',
             'default_tax_rate' => ['label' => 'Default tax rate', 'rules' => 'permit_empty|numeric|greater_than_equal_to[0]|less_than_equal_to[100]'],
             'etims_enabled'    => 'boolish',
+            'invoice_due_days' => ['label' => 'Days to pay', 'rules' => 'required|is_natural|less_than_equal_to[365]'],
+            'quote_valid_days' => ['label' => 'Days a quote is valid', 'rules' => 'required|is_natural|less_than_equal_to[365]'],
+            'invoice_notes'    => ['label' => 'Text on every invoice', 'rules' => 'permit_empty|max_length[2000]'],
         ]);
 
         if ($data === null) {

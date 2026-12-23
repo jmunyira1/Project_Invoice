@@ -41,7 +41,7 @@ class Template003 extends BasePdfTemplate
         $this->SetXY(0, 17.5);
         $this->SetFont('helvetica', '', 9);
         $this->SetTextColor(226, 224, 250);
-        $this->Cell(210 - $this->marginRight, 5, $doc->number, 0, 0, 'R');
+        $this->Cell(210 - $this->marginRight, 5, $this->subtitle(), 0, 0, 'R');
 
         $this->SetY($bandH + 6);
         $this->ink($this->textDark);

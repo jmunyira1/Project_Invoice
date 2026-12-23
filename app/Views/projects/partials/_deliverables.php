@@ -49,9 +49,9 @@
                     <thead>
                     <tr>
                         <th>Name</th>
-                        <th>Description</th>
-                        <th class="text-end">Qty</th>
-                        <th class="text-end">Unit Price</th>
+                        <th class="d-none d-md-table-cell">Description</th>
+                        <th class="text-end d-none d-md-table-cell">Qty</th>
+                        <th class="text-end d-none d-md-table-cell">Unit Price</th>
                         <th class="text-end">Total</th>
                         <th></th>
                     </tr>
@@ -59,11 +59,14 @@
                     <tbody>
                     <?php foreach ($project->deliverables as $d): ?>
                         <tr>
-                            <td class="fw-semibold"><?= esc($d->name) ?></td>
-                            <td class="text-muted small"><?= esc($d->description ?? '—') ?></td>
-                            <td class="text-end"><?= esc(rtrim(rtrim(number_format($d->quantity, 2), '0'), '.')) ?></td>
-                            <td class="text-end"><?= number_format($d->unit_price, 2) ?></td>
-                            <td class="text-end fw-semibold"><?= number_format($d->total_price, 2) ?></td>
+                            <td>
+                                <span class="fw-semibold"><?= esc($d->name) ?></span>
+                                <div class="text-muted small d-md-none"><?= plain_number($d->quantity) ?> × <?= number_format($d->unit_price, 2) ?></div>
+                            </td>
+                            <td class="text-muted small d-none d-md-table-cell"><?= esc($d->description ?? '—') ?></td>
+                            <td class="text-end d-none d-md-table-cell"><?= plain_number($d->quantity) ?></td>
+                            <td class="text-end text-nowrap d-none d-md-table-cell"><?= number_format($d->unit_price, 2) ?></td>
+                            <td class="text-end text-nowrap fw-semibold"><?= number_format($d->total_price, 2) ?></td>
                             <td class="text-end text-nowrap">
                                 <button class="btn btn-light btn-sm" data-bs-toggle="collapse"
                                         data-bs-target="#editD<?= esc($d->id) ?>" title="Edit">
@@ -114,8 +117,9 @@
                     </tbody>
                     <tfoot>
                     <tr>
-                        <th colspan="4" class="text-end">Deliverables Total</th>
-                        <th class="text-end text-primary"><?= esc($currency) ?> <?= number_format($project->deliverables_total, 2) ?></th>
+                        <th>Total</th>
+                        <th class="d-none d-md-table-cell" colspan="3"></th>
+                        <th class="text-end text-nowrap text-primary"><?= number_format($project->deliverables_total, 2) ?></th>
                         <th></th>
                     </tr>
                     </tfoot>

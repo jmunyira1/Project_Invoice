@@ -28,7 +28,7 @@ class Template001 extends BasePdfTemplate
         $this->SetXY(0, $topY + 8);
         $this->SetFont('helvetica', '', 9);
         $this->ink($this->textMuted);
-        $this->Cell(210 - $this->marginRight, 5, $doc->number, 0, 1, 'R');
+        $this->Cell(210 - $this->marginRight, 5, $this->subtitle(), 0, 1, 'R');
 
         $this->SetY(max($brandBottom, $topY + 15) + 4);
         $this->rule($this->GetY(), $this->borderGray, 0.3);
@@ -37,13 +37,13 @@ class Template001 extends BasePdfTemplate
     protected function buildAddressBlock(): void
     {
         $doc = $this->document;
-        $client = $doc->project->client;
+        $client = $doc->client;
         $col = $this->pageWidth / 2;
         $startY = $this->GetY() + 5;
 
-        // LEFT — Bill To
+        // LEFT — who it is for
         $this->SetXY($this->marginLeft, $startY);
-        $this->caption('Bill To', $this->marginLeft, $col);
+        $this->caption($this->toLabel(), $this->marginLeft, $col);
         $this->SetX($this->marginLeft);
         $this->SetFont('helvetica', 'B', 10.5);
         $this->ink($this->primaryColor);
@@ -67,19 +67,12 @@ class Template001 extends BasePdfTemplate
         $rightX = $this->marginLeft + $col;
         $labelW = 26;
         $valueW = $col - $labelW;
-        $rows = array_filter([
-            [$doc->type_label . ' No', $doc->number],
-            ['Issue Date', $doc->issue_date->format('d M Y')],
-            $doc->due_date ? ['Due Date', $doc->due_date->format('d M Y')] : null,
-            ['Project', $doc->project->title],
-        ]);
-
         $y = $startY;
-        foreach ($rows as [$label, $value]) {
+        foreach ($this->metaRows() as [$label, $value]) {
             $this->SetXY($rightX, $y);
             $this->SetFont('helvetica', '', 8.5);
             $this->ink($this->textMuted);
-            $this->Cell($labelW, 5, $label, 0, 0, 'L');
+            $this->MultiCell($labelW, 5, $label, 0, 'L', false, 0);
             $this->SetFont('helvetica', 'B', 8.5);
             $this->ink($this->textDark);
             $this->MultiCell($valueW, 5, $value, 0, 'L');

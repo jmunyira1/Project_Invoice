@@ -26,9 +26,12 @@ class Template002 extends BasePdfTemplate
         $this->SetX(0);
         $this->SetFont('helvetica', '', 8.5);
         $this->ink($this->textMuted);
-        $this->Cell(210, 5,
-            $doc->number . '     ·     ' . $doc->issue_date->format('d M Y'),
-            0, 1, 'C');
+        $this->Cell(210, 5, implode('     ·     ', array_filter([
+            $this->subtitle(),
+            $doc->issue_date->format('d M Y'),
+            $doc->due_date ? $doc->due_label . ' ' . $doc->due_date->format('d M Y') : null,
+            $doc->etims_number ? 'KRA Invoice No ' . $doc->etims_number : null,
+        ])), 0, 1, 'C');
 
         $this->Ln(3);
         $this->rule($this->GetY(), $this->borderGray, 0.3);
@@ -37,7 +40,7 @@ class Template002 extends BasePdfTemplate
         // From / To
         $col = $this->pageWidth / 2;
         $yStart = $this->GetY();
-        $client = $doc->project->client;
+        $client = $doc->client;
 
         // FROM (left)
         $this->SetXY($this->marginLeft, $yStart);
@@ -63,7 +66,7 @@ class Template002 extends BasePdfTemplate
         // TO (right)
         $rightX = $this->marginLeft + $col;
         $this->SetXY($rightX, $yStart);
-        $this->caption('Bill To', $rightX, $col);
+        $this->caption($this->toLabel(), $rightX, $col);
         $this->SetX($rightX);
         $this->SetFont('helvetica', 'B', 10);
         $this->ink($this->primaryColor);

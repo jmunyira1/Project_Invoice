@@ -65,11 +65,13 @@ final class AccountTest extends AppTestCase
 
         $this->send('PATCH', 'settings/organisation', [
             'name' => 'New Name', 'email' => 'new@example.com', 'currency' => 'USD', 'kra_pin' => 'P1', 'vat_registered' => '1', 'default_tax_rate' => '',
+            'invoice_due_days' => '0', 'quote_valid_days' => '60', 'invoice_notes' => 'Thank you',
         ])->assertSessionHas('success');
 
         $org = model(OrganisationModel::class)->find($owner->organisation_id);
         $this->assertSame(['New Name', 'USD', true, 16.0], [$org->name, $org->currency, $org->vat_registered, $org->default_tax_rate]);
         $this->assertFalse($org->etims_enabled, 'A box that was unticked is off.');
+        $this->assertSame(['2026-12-01', '2027-01-30', 'Thank you'], [$org->dueDate('invoice', '2026-12-01'), $org->dueDate('quote', '2026-12-01'), $org->invoice_notes]);
 
         $this->send('PATCH', 'settings/organisation', ['name' => 'X', 'email' => 'new@example.com', 'currency' => 'BTC'])->assertSessionMissing('success');
         $this->seeInDatabase('organisations', ['id' => $org->id, 'currency' => 'USD']);

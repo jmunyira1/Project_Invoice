@@ -31,7 +31,7 @@
                        title="Preview <?= esc($template->name) ?>">
                     <span class="badge bg-dark bg-opacity-75 px-3 py-2 preview-badge"
                           style="opacity:0; transition:opacity .15s; font-size:12px;">
-                        <i data-feather="external-link" style="width:12px;height:12px" class="me-1"></i>
+                        <i class="bi bi-box-arrow-up-right me-1"></i>
                         Open preview
                     </span>
                     </a>
@@ -41,11 +41,11 @@
                     <div class="d-flex align-items-center justify-content-between mb-1">
                         <h6 class="card-title mb-0 fw-semibold"><?= esc($template->name) ?></h6>
                         <?php if ($template->id === $defaultId): ?>
-                            <span class="badge badge-light-primary">Default</span>
+                            <span class="badge badge-soft-primary">Default</span>
                         <?php endif ?>
                     </div>
 
-                    <p class="text-muted f-13 flex-grow-1 mb-3">
+                    <p class="text-muted small flex-grow-1 mb-3">
                         <?= esc($template->description) ?>
                     </p>
 
@@ -53,15 +53,15 @@
                         <?php /* Preview in new tab */ ?>
                         <a href="<?= route('templates.preview', $template) ?>"
                            target="_blank"
-                           class="btn btn-light btn-sm">
-                            <i data-feather="eye" style="width:13px;height:13px" class="me-1"></i>
+                           class="btn btn-light btn-sm text-nowrap flex-shrink-0">
+                            <i class="bi bi-eye me-1"></i>
                             Preview
                         </a>
 
                         <?php /* Set as default */ ?>
                         <?php if ($template->id === $defaultId): ?>
                             <button class="btn btn-primary btn-sm w-100" disabled>
-                                <i data-feather="check" style="width:13px;height:13px" class="me-1"></i>
+                                <i class="bi bi-check-lg me-1"></i>
                                 Selected
                             </button>
                         <?php else: ?>

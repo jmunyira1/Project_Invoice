@@ -2,8 +2,13 @@
 
 namespace App\Entities;
 
+use App\Libraries\ClientStatement;
+use App\Models\ClientModel;
 use App\Models\DocumentLineModel;
+use App\Models\DocumentModel;
+use App\Models\ExpenseModel;
 use App\Models\OrganisationModel;
+use App\Models\PaymentAllocationModel;
 use App\Models\PaymentModel;
 use App\Models\ProjectModel;
 use App\Models\TemplateModel;
@@ -21,12 +26,19 @@ class Document extends BaseEntity
     protected $casts = [
         'id'              => '?integer',
         'organisation_id' => '?integer',
+        'client_id'       => '?integer',
         'project_id'      => '?integer',
         'payment_id'      => '?integer',
+        'source_id'       => '?integer',
         'template_id'     => '?integer',
         'issue_date'      => '?datetime',
         'due_date'        => '?datetime',
         'sent_at'         => '?datetime',
+        'accepted'        => '?integer',
+        'answered_at'     => '?datetime',
+        'reminded_at'     => '?datetime',
+        'voided_at'       => '?datetime',
+        'owed'            => '?float',
     ];
 
     // ── Relations ──────────────────────────────────────────────────
@@ -35,6 +47,13 @@ class Document extends BaseEntity
     {
         return $this->relation('organisation', fn () => $this->organisation_id
             ? model(OrganisationModel::class)->find($this->organisation_id)
+            : null);
+    }
+
+    public function getClient(): ?Client
+    {
+        return $this->relation('client', fn () => $this->client_id
+            ? model(ClientModel::class)->find($this->client_id)
             : null);
     }
 
@@ -63,14 +82,14 @@ class Document extends BaseEntity
     }
 
     /**
-     * Payments recorded against this document.
+     * The (parts of) payments that pay this invoice.
      *
-     * @return list<Payment>
+     * @return list<PaymentAllocation>
      */
-    public function getPayments(): array
+    public function getAllocations(): array
     {
-        return $this->relation('payments', fn () => $this->id
-            ? model(PaymentModel::class)->where('document_id', $this->id)->orderBy('id')->findAll()
+        return $this->relation('allocations', fn () => $this->id
+            ? model(PaymentAllocationModel::class)->where('document_id', $this->id)->where('amount !=', 0)->orderBy('id')->findAll()
             : []);
     }
 
@@ -82,6 +101,29 @@ class Document extends BaseEntity
         return $this->relation('payment', fn () => $this->payment_id
             ? model(PaymentModel::class)->find($this->payment_id)
             : null);
+    }
+
+    /**
+     * The document this one was made from: the quote an invoice came from, or
+     * the invoice that a delivery note is for.
+     */
+    public function getSource(): ?Document
+    {
+        return $this->relation('source', fn () => $this->source_id
+            ? model(DocumentModel::class)->find($this->source_id)
+            : null);
+    }
+
+    /**
+     * What was bought for this invoice.
+     *
+     * @return list<Expense>
+     */
+    public function getExpenses(): array
+    {
+        return $this->relation('expenses', fn () => $this->id
+            ? model(ExpenseModel::class)->where('document_id', $this->id)->where('voided_at', null)->orderBy('id')->findAll()
+            : []);
     }
 
     // ── Money ──────────────────────────────────────────────────────
@@ -169,26 +211,83 @@ class Document extends BaseEntity
 
     public function getTotalPaid(): float
     {
-        return self::sum($this->getPayments(), 'amount');
+        return round(self::sum($this->getAllocations(), 'amount'), 2);
+    }
+
+    /**
+     * What was paid of it when this payment was recorded, that one included.
+     * Receipts print this, so that they do not change with later payments.
+     */
+    public function paidUntil(int $paymentId): float
+    {
+        return round(self::sum(array_filter(
+            $this->getAllocations(),
+            static fn (PaymentAllocation $a): bool => $a->payment_id <= $paymentId,
+        ), 'amount'), 2);
+    }
+
+    /**
+     * The movements a statement of account lists (see App\Libraries\ClientStatement).
+     * Such a document is only made to be printed; it is not stored.
+     */
+    public function getStatement(): ?ClientStatement
+    {
+        return $this->relation('statement', static fn () => null);
     }
 
     public function getBalance(): float
     {
-        return round($this->getTotal() - $this->getTotalPaid(), 2);
+        return $this->voided_at ? 0.0 : round($this->getTotal() - $this->getTotalPaid(), 2);
+    }
+
+    /**
+     * What the lines are expected to cost, or null when no cost was entered.
+     */
+    public function getExpectedCost(): ?float
+    {
+        $known = array_filter($this->getLines(), static fn (DocumentLine $l): bool => $l->unit_cost !== null);
+
+        return $known === [] ? null : round(self::sum($known, static fn (DocumentLine $l): float => $l->quantity * $l->unit_cost), 2);
+    }
+
+    /**
+     * What was really bought for it.
+     */
+    public function getActualCost(): float
+    {
+        return round(self::sum($this->getExpenses(), 'net_cost'), 2);
+    }
+
+    // ── Where it stands ────────────────────────────────────────────
+
+    /**
+     * Not sent yet, so it can still be changed.
+     */
+    public function getIsDraft(): bool
+    {
+        return $this->sent_at === null && $this->voided_at === null;
+    }
+
+    /**
+     * An invoice that is late: due before today and not fully paid.
+     */
+    public function getIsOverdue(): bool
+    {
+        return $this->type === 'invoice'
+            && $this->sent_at !== null
+            && is_past($this->due_date)
+            && $this->getBalance() > 0;
+    }
+
+    /**
+     * A quote that the client did not answer in time.
+     */
+    public function getIsExpired(): bool
+    {
+        return $this->type === 'quote' && $this->accepted === null && is_past($this->due_date);
     }
 
     // ── Labels ─────────────────────────────────────────────────────
-
-    public function getTypeIcon(): string
-    {
-        return match ($this->type) {
-            'quote'         => 'file-text',
-            'receipt'       => 'check-circle',
-            'delivery_note' => 'truck',
-            'statement'     => 'list',
-            default         => 'file',
-        };
-    }
 
     public function getTypeLabel(): string
     {
@@ -200,21 +299,44 @@ class Document extends BaseEntity
         return $this->getIsTaxInvoice() ? 'Tax Invoice' : $this->getTypeLabel();
     }
 
-    public function getStatusBadge(): string
-    {
-        if ($this->sent_at) {
-            return $this->getBalance() <= 0 ? 'success' : 'warning';
-        }
-
-        return 'secondary';
-    }
-
     public function getStatusLabel(): string
     {
-        if ($this->sent_at) {
-            return $this->getBalance() <= 0 ? 'Paid' : 'Sent';
-        }
+        return match (true) {
+            $this->voided_at !== null => 'Cancelled',
+            $this->sent_at === null   => 'Draft',
+            $this->type === 'invoice' => match (true) {
+                $this->getBalance() <= 0   => 'Paid',
+                $this->getIsOverdue()      => 'Overdue',
+                $this->getTotalPaid() > 0  => 'Part paid',
+                default                    => 'Unpaid',
+            },
+            $this->type === 'quote' => match (true) {
+                $this->accepted === 1    => 'Accepted',
+                $this->accepted === 0    => 'Declined',
+                $this->getIsExpired()    => 'Expired',
+                default                  => 'Waiting for answer',
+            },
+            $this->type === 'receipt' => 'Issued',
+            default                   => 'Sent',
+        };
+    }
 
-        return 'Draft';
+    public function getStatusBadge(): string
+    {
+        return match ($this->getStatusLabel()) {
+            'Paid', 'Accepted', 'Issued'                => 'success',
+            'Unpaid', 'Part paid', 'Waiting for answer' => 'warning',
+            'Overdue', 'Declined'                       => 'danger',
+            'Sent'                                      => 'info',
+            default                                     => 'secondary',
+        };
+    }
+
+    /**
+     * What the due date of this kind of document means.
+     */
+    public function getDueLabel(): string
+    {
+        return $this->type === 'quote' ? 'Valid Until' : 'Due Date';
     }
 }
